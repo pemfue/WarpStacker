@@ -2,17 +2,48 @@
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
+<p align="center">
+  <img src="doc/jupiter.png" alt="Jupiter stacked with WarpStacker" width="420">
+  <br><em>Jupiter, stacked with WarpStacker and sharpened afterwards</em>
+</p>
+
 WarpStacker turns thousands of short, seeing-distorted video frames (AVI, SER) into one
 low-noise, sharp 16 bit TIFF that is ready for sharpening (wavelets, deconvolution).
-Instead of alignment points it computes a dense optical-flow field (DIS) for every frame
-against a reference: every pixel gets its own sub-pixel shift, and the frame is corrected with
-one single interpolation. There are no box borders, no blending seams and no integer shifts.
 
 User interface in **English, German and Spanish** (menu *Settings > Language*).
 
 Manuals: [English](doc/WarpStacker_Manual_en.pdf) ·
 [Deutsch](doc/WarpStacker_Dokumentation_de.pdf) ·
 [Español](doc/WarpStacker_Manual_es.pdf)
+
+## Why a warp field?
+Seeing distorts every frame differently: in one place the planet is shifted half a pixel to the
+left, a few arc seconds further on one pixel upwards. Classic stackers measure this shift at a
+few hundred alignment points and assemble the image from tiles, so the correction is limited by
+the box size and often done in whole pixels.
+
+WarpStacker instead computes a **dense optical-flow field** (DIS) for every frame against a
+reference: every pixel gets its own sub-pixel shift. Global shift, derotation, camera rotation,
+moon tracking and the warp field are combined into **one** mapping, so each frame is
+interpolated exactly once. There are no box borders, no blending seams and no integer shifts.
+With identical post-processing this gave 15–20 % more contrast in the finest Jupiter details
+(1–2 px) than box stacking, with slightly less noise.
+
+<p align="center">
+  <img src="doc/screenshot_gui.png" alt="WarpStacker main window with a stacked Jupiter" width="800">
+  <br><em>Main window: video list and settings on the left, result and log on the right</em>
+</p>
+
+### Derotation
+Jupiter turns once in less than ten hours, so its details move several pixels within a few
+minutes. WarpStacker rotates every frame on a spheroid back to the time of the reference
+(polar axis from the belts, tilt towards Earth from a built-in ephemeris, direction found
+automatically). This allows recordings of many minutes, and whole series of videos, to be
+combined into one image. The detected planet outline and axis are shown before stacking:
+
+<p align="center">
+  <img src="doc/screenshot_derotation.png" alt="Planet geometry overlay for derotation" width="800">
+</p>
 
 ## Features
 - Uncompressed AVI (8/16 bit, also > 4 GB / OpenDML) and SER, read directly from the file
@@ -74,8 +105,8 @@ Default: the language of the system. Translations live in `warpstacker/i18n.py`
     warpstacker_gui.py     start the GUI
     warpstacker/           package: engine.py (stacking), video.py (AVI/SER), derotation.py,
                            dispersion.py, gui.py, cli.py, i18n.py, about.py
-    doc/                   manuals (PDF) in English, German and Spanish
-    licenses/               licence texts (GPL v3 and the libraries used)
+    doc/                   manuals (PDF) in English, German and Spanish, README images
+    licenses/              licence texts (GPL v3 and the libraries used)
 
 ## Licence
 Copyright © 2026 Peter Müller, Corralejo, Las Palmas, España — pem.fue@gmail.com
