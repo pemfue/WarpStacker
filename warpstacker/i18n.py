@@ -1,0 +1,840 @@
+# -*- coding: utf-8 -*-
+# WarpStacker - Copyright (C) 2026 Peter Müller, Corralejo, Las Palmas, España
+# SPDX-License-Identifier: GPL-3.0-or-later  (see licenses/)
+"""Languages: English (source texts), German and Spanish.
+
+Every text shown to the user is written in English and passed through _(). For German and Spanish
+the tables DE and ES below give the translation; a missing entry falls back to English. Choose the
+language with set_language() before building the user interface (GUI: menu Settings >
+Language, console: --lang, everywhere: environment variable WARPSTACKER_LANG=en|de|es).
+Default: the language of the system (German / Spanish if LANG starts with "de" / "es",
+else English).
+"""
+import locale
+import os
+
+LANGUAGES = {'en': 'English', 'de': 'Deutsch', 'es': 'Español'}
+
+
+def _system_language():
+    env = os.environ.get('WARPSTACKER_LANG')
+    if env in LANGUAGES:
+        return env
+    for var in ('LC_ALL', 'LC_MESSAGES', 'LANG', 'LANGUAGE'):
+        v = os.environ.get(var, '')
+        if v:
+            return v[:2].lower() if v[:2].lower() in LANGUAGES else 'en'
+    try:
+        loc = locale.getlocale()[0] or ''
+    except Exception:
+        loc = ''
+    return loc[:2].lower() if loc[:2].lower() in LANGUAGES else 'en'
+
+
+LANG = _system_language()
+
+
+def set_language(lang):
+    """'en' or 'de' (anything else: system language)."""
+    global LANG
+    LANG = lang if lang in LANGUAGES else _system_language()
+
+
+def _(text):
+    table = TABLES.get(LANG)
+    return table.get(text, text) if table else text
+
+
+DE = {
+    ' (+%d more)':
+        ' (+%d weitere)',
+    ' (first video only)':
+        ' (nur erstes Video)',
+    ' (given)':
+        ' (vorgegeben)',
+    ' (lower pole towards us)':
+        ' (unterer Pol zu uns)',
+    ' (per region)':
+        ' (pro Region)',
+    ' (upper pole towards us)':
+        ' (oberer Pol zu uns)',
+    ' (upside down)':
+        ' (auf dem Kopf)',
+    ' (video %d, best image quality)':
+        ' (Video %d, beste Bildqualität)',
+    ' / upper pole %s':
+        ' / oberer Pol %s',
+    '%d frames':
+        '%d Bilder',
+    '%d of %d frames':
+        '%d von %d Bildern',
+    '%d videos combined: %s frames':
+        '%d Videos zusammen: %s Bilder',
+    '%d x %d, %d frames':
+        '%d x %d, %d Bilder',
+    '%dx%d, %d frames, ':
+        '%dx%d, %d Bilder, ',
+    '%s has a different frame size (%dx%d instead of %dx%d)':
+        '%s hat eine andere Bildgröße (%dx%d statt %dx%d)',
+    '%s of %d frames: %.1f s':
+        '%s von %d Bildern: %.1f s',
+    '%s: %d frames, %dx%d':
+        '%s: %d Bilder, %dx%d',
+    '%s: %d frames, %dx%d%s':
+        '%s: %d Bilder, %dx%d%s',
+    ', colour':
+        ', Farbe',
+    '2nd pass with the reference from the warp corrected stack':
+        '2. Durchlauf mit Referenz aus dem warp-korrigierten Stack',
+    'AVI without video format':
+        'AVI ohne Videoformat',
+    'Add videos…':
+        'Videos hinzufügen…',
+    'Alignment':
+        'Ausrichtung',
+    'All videos as one recording (4 GB parts)':
+        'Alle Videos als eine Aufnahme (4-GB-Teile)',
+    'Analysis':
+        'Analyse',
+    'Analysis: %.1f s':
+        'Analyse: %.1f s',
+    'Attention: frame size differs from the first video (%dx%d): %s - these videos cannot be stacked together.':
+        'Achtung: andere Bildgröße als das erste Video (%dx%d): %s - diese Videos können nicht zusammen gestackt werden.',
+    'Bayer pattern':
+        'Bayer-Muster',
+    'Best frames':
+        'Beste Bilder',
+    'Cancel':
+        'Abbrechen',
+    'Cancelled.':
+        'Abgebrochen.',
+    'Cannot open the video':
+        'Video kann nicht geöffnet werden',
+    'Cannot open video: %s':
+        'Kann Video nicht öffnen: %s',
+    'Choose a video':
+        'Video wählen',
+    'Choose videos':
+        'Videos wählen',
+    'Clouds move to the left':
+        'Wolken ziehen nach links',
+    'Clouds move to the right':
+        'Wolken ziehen nach rechts',
+    'Combine several videos into one recording, even with a rotated camera':
+        'Mehrere Videos als eine Aufnahme kombinieren, auch mit gedrehter Kamera',
+    'Compressed AVI (%r)':
+        'Komprimiertes AVI (%r)',
+    'Contact:':
+        'Kontakt:',
+    'Correct atmospheric dispersion':
+        'Atmosphärische Dispersion korrigieren',
+    'Crop edges below':
+        'Ränder beschneiden ab',
+    'Date (newest first)':
+        'Datum (neueste oben)',
+    'Date (oldest first)':
+        'Datum (älteste oben)',
+    'Derotation %s: recording time %.1f min (time from %s), rotation %.1f°, axis %.1f°%s, radius %.0f px':
+        'Derotation %s: Aufnahmedauer %.1f min (Zeit aus %s), Drehung %.1f°, Achse %.1f°%s, Radius %.0f px',
+    'Derotation for Jupiter, Saturn and Mars (spheroid geometry, ephemeris, automatic direction)':
+        'Derotation für Jupiter, Saturn und Mars (Kugelgeometrie, Ephemeride, Drehrichtung automatisch)',
+    'Derotation prepared: %.1f s':
+        'Derotation vorbereitet: %.1f s',
+    'Derotation: %s pole in the image is tilted %.1f° towards us':
+        'Derotation: %s Pol im Bild ist um %.1f° zu uns geneigt',
+    'Derotation: axis %.1f°, %.1f min, clouds %s, tilt %.1f°%s':
+        'Derotation: Achse %.1f°, %.1f min, Wolken %s, Neigung %.1f°%s',
+    'Derotation: clouds move %s in the image (automatic)':
+        'Derotation: Wolken ziehen im Bild %s (automatisch)',
+    'Derotation: clouds move %s in the image (given)':
+        'Derotation: Wolken ziehen im Bild %s (vorgegeben)',
+    'Derotation: direction of rotation uncertain (difference %.4f). With %.1f° rotation a wrong direction makes at most about %.1f px; otherwise set it under "Direction".':
+        'Derotation: Drehrichtung unsicher (Unterschied %.4f). Bei %.1f° Drehung macht eine falsche Richtung höchstens ca. %.1f px aus; sonst unter "Drehrichtung" vorgeben.',
+    'Derotation: long recording (%.0f min) - reference only from the middle videos (%s)':
+        'Derotation: lange Aufnahme (%.0f min) - Referenz nur aus den mittleren Videos (%s)',
+    'Derotation: match early/late: ':
+        'Derotation: Übereinstimmung früh/spät: ',
+    'Derotation: reference from video %d of %d (best image quality: %s)':
+        'Derotation: Referenz aus Video %d von %d (beste Bildqualität: %s)',
+    'Derotation: reference time %.1f min after start (recording %.1f min)':
+        'Derotation: Referenzzeit %.1f min nach Beginn (Aufnahme %.1f min)',
+    'Derotation: rotation too small, not needed':
+        'Derotation: Drehung zu klein, nicht nötig',
+    'Derotation: tilt of the axis towards Earth %+.1f° (given)':
+        'Derotation: Neigung der Achse zur Erde %+.1f° (vorgegeben)',
+    'Derotation: tilt of the axis towards Earth %.1f° (ephemeris, %s %s)':
+        'Derotation: Neigung der Achse zur Erde %.1f° (Ephemeride, %s %s)',
+    'Direction':
+        'Drehrichtung',
+    'Direction of the polar axis in the image (0° = horizontal, 90° = vertical).\nautomatic: from the direction of the belts.':
+        'Richtung der Polachse im Bild (0° = waagrecht, 90° = senkrecht).\nautomatisch: aus der Richtung der Bänder bestimmt.',
+    'Dispersion corrected: red %+.2f/%+.2f px, blue %+.2f/%+.2f px (y/x)':
+        'Dispersion korrigiert: Rot %+.2f/%+.2f px, Blau %+.2f/%+.2f px (y/x)',
+    'ERROR: %s\n%s':
+        'FEHLER: %s\n%s',
+    'Error in a stacking process (see console)':
+        'Fehler im Stacking-Prozess (siehe Konsole)',
+    'Fast (flow at quarter resolution)':
+        'Schnell (Fluss viertel Auflösung)',
+    'First frame: axis %.1f°%s, radius %.0f px\n%s':
+        'Erstes Bild: Achse %.1f°%s, Radius %.0f px\n%s',
+    'Frame':
+        'Bild',
+    'Frame offset (pixels), ±%.0f px; red = rejected':
+        'Bildversatz (Pixel), ±%.0f px; rot = verworfen',
+    'Frame size':
+        'Bildgröße',
+    'Free software under the GNU General Public License v3 or later. Without any warranty.<br>Uses PyQt (GPL v3), Qt (LGPL v3), OpenCV (Apache 2.0) and NumPy (BSD).':
+        'Freie Software unter der GNU General Public License v3 oder später. Ohne jede Gewährleistung.<br>Verwendet PyQt (GPL v3), Qt (LGPL v3), OpenCV (Apache 2.0) und NumPy (BSD).',
+    'Global alignment':
+        'Globale Ausrichtung',
+    'Global alignment by phase correlation, even with large jumps caused by wind':
+        'Globale Ausrichtung per Phasenkorrelation, auch bei großen Windsprüngen',
+    'Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected':
+        'Globale Ausrichtung: %.1f s, Sprünge bis %.0f px, %d von %d Bildern verworfen',
+    'High (flow at half resolution)':
+        'Hoch (Fluss halbe Auflösung)',
+    'In which direction do the cloud features move in the video (as\nWarpStacker shows the image)? automatic: comparison of early and\nlate frames. Rule of thumb without a mirror (no star diagonal):\nnorth up -> to the right, south up -> to the left.\nA star diagonal reverses this. Jupiter: the GRS lies in the south.':
+        'In welche Richtung ziehen die Wolkenstrukturen im Video (so wie\nWarpStacker das Bild zeigt)? automatisch: Vergleich der frühen und\nspäten Bilder. Faustregel ohne Spiegel (kein Zenitspiegel):\nNorden oben -> nach rechts, Süden oben -> nach links.\nEin Zenitspiegel kehrt das um. Jupiter: der GRF liegt südlich.',
+    'Language':
+        'Sprache',
+    'Licences (folder licenses)':
+        'Lizenzen (Ordner licenses)',
+    'Local selection: %d regions, %d frames involved (%.1f s)':
+        'Lokale Auswahl: %d Regionen, %d Bilder beteiligt (%.1f s)',
+    'Manual: %s (not found)':
+        'Dokumentation: %s (nicht gefunden)',
+    'Minimum overlap':
+        'Mindest-Überlappung',
+    'Mode':
+        'Modus',
+    'Moon / surface':
+        'Mond / Oberfläche',
+    'Moon at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f':
+        'Mond bei x=%.0f y=%.0f: wandert %.1f px, S/R pro Einzelbild ca. %.1f',
+    'Moon at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed':
+        'Mond bei x=%.0f y=%.0f: keine messbare Bewegung (%.1f ± %.1f px), keine Nachführung nötig',
+    'Moon tracking, hot/cold pixel removal, atmospheric dispersion correction':
+        'Monde nachführen, Hot-/Cold-Pixel entfernen, atmosphärische Dispersion korrigieren',
+    'Moons: %d found and tracked (%.1f s)':
+        'Monde: %d gefunden und nachgeführt (%.1f s)',
+    'Moons: none found':
+        'Monde: keine gefunden',
+    'Moons: none to track':
+        'Monde: keine nachzuführen',
+    'Moons: object at x=%.0f y=%.0f too close to the planet, not tracked':
+        'Monde: Objekt bei x=%.0f y=%.0f zu nah am Planeten, nicht nachgeführt',
+    'Moons: search failed (%s), no tracking':
+        'Monde: Fehler bei der Suche (%s), keine Nachführung',
+    'Moons: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)':
+        'Monde: Spur bei x=%.0f y=%.0f verworfen (bewegt sich %.0f px, zu schnell)',
+    'No frames in the video':
+        'Keine Bilder im Video',
+    'No image data found in the AVI':
+        'Keine Bilddaten im AVI gefunden',
+    'Normalise brightness':
+        'Helligkeit angleichen',
+    'Not a SER file':
+        'Keine SER-Datei',
+    'Not an AVI file':
+        'Keine AVI-Datei',
+    'Note: according to %s the Bayer pattern is %s, set is %s':
+        'Hinweis: laut %s ist das Bayer-Muster %s, eingestellt ist %s',
+    'Note: parts of the planet are only contained in some of the frames (planet near the frame edge in some videos) - more noise there.':
+        'Hinweis: Teile des Planeten sind nur in einem Teil der Bilder enthalten (Planet in manchen Videos nahe am Bildrand) - dort mehr Rauschen.',
+    'Off':
+        'Aus',
+    'Off (shift only, for comparison)':
+        'Aus (nur Verschiebung, zum Vergleich)',
+    'Open the manual (PDF)':
+        'Dokumentation (PDF) öffnen',
+    'Output folder':
+        'Ausgabeordner',
+    'Parallel on all processor cores, videos > 4 GB read directly from the file':
+        'Parallel auf allen Prozessorkernen, Videos > 4 GB direkt aus der Datei',
+    'Pass 1 stacks against the reference from the best frames.\nPass 2 takes the warp corrected result as the new\nreference and stacks all frames again.':
+        'Durchlauf 1 stackt gegen die Referenz aus den besten Bildern.\nDurchlauf 2 nimmt das warp-korrigierte Ergebnis als neue\nReferenz und stackt alle Bilder noch einmal.',
+    'Pass 2: new reference from the warp corrected stack':
+        'Durchlauf 2: neue Referenz aus dem warp-korrigierten Stack',
+    'Planet geometry in the first frame cannot be determined: %s':
+        'Planetengeometrie im ersten Bild nicht bestimmbar: %s',
+    'Polar axis':
+        'Polachse',
+    'Processes':
+        'Prozesse',
+    'Ranking with brightness normalised sharpness, selection global or per image region':
+        'Ranking mit helligkeitsnormierter Schärfe, Auswahl global oder pro Bildregion',
+    'Reference':
+        'Referenz',
+    'Reference from %d frames%s: %.1f s':
+        'Referenz aus %d Bildern%s: %.1f s',
+    'Region size':
+        'Regionsgröße',
+    'Remove':
+        'Entfernen',
+    'Remove hot/cold pixels':
+        'Hot-/Cold-Pixel entfernen',
+    'Result':
+        'Ergebnis',
+    'Rotate the planet in every frame back to the time of the reference\n(time from file names / frame rate / SER time stamps)':
+        'Rotation des Planeten pro Bild auf die Zeit des Referenzbildes\nzurückrechnen (Zeit aus Dateinamen / Bildrate / SER-Zeitstempeln)',
+    'Rotation between the videos: cannot be determined (%s)':
+        'Drehung zwischen den Videos: nicht bestimmbar (%s)',
+    'SER time stamps':
+        'SER-Zeitstempel',
+    'Saved: %s':
+        'Gespeichert: %s',
+    'Searching moons':
+        'Monde suchen',
+    'Select best frames per image region':
+        'Beste Bilder pro Bildregion auswählen',
+    'Sensor defects':
+        'Sensorfehler',
+    'Sensor defects: %d pixels corrected (%d hot, %d cold)':
+        'Sensorfehler: %d Pixel korrigiert (%d heiß, %d kalt)',
+    'Sensor defects: none found':
+        'Sensorfehler: keine gefunden',
+    'Settings':
+        'Einstellungen',
+    'Sharpness (sorted, brightness normalised), stacked: %s':
+        'Schärfe (sortiert, helligkeitsnormiert), gestapelt: %s',
+    'Sharpness over time (orange = best %d), end against start: %+.0f %%':
+        'Schärfe über die Zeit (orange = beste %d), Ende gegen Anfang: %+.0f %%',
+    'Skipped (no AVI/SER): %s':
+        'Übersprungen (kein AVI/SER): %s',
+    'Sorting in the file dialog':
+        'Sortierung im Dateidialog',
+    'Stack':
+        'Stacken',
+    'Stacker for planets and the Moon with a warp field.':
+        'Stacker für Planeten und Mond mit Warp-Feld.',
+    'Stacking of planetary and lunar videos (AVI, SER) without alignment boxes':
+        'Stacking von Planeten- und Mondvideos (AVI, SER) ohne Ausrichtungs-Kästchen',
+    'TIFF could not be written: %s':
+        'TIFF konnte nicht geschrieben werden: %s',
+    'The language changes after a restart of WarpStacker.':
+        'Die Sprache wechselt nach einem Neustart von WarpStacker.',
+    'The reference appears after stacking':
+        'Referenz erscheint nach dem Stacken',
+    'The result appears after stacking':
+        'Ergebnis erscheint nach dem Stacken',
+    'The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).':
+        'Videos werden nach Namen sortiert und zusammen gestackt.\nDie Referenz kommt nur aus dem ersten Video (Rotation).',
+    'Tilt of the polar axis towards Earth (planetocentric latitude of Earth).\n> 0: the upper pole in the image is tilted towards us.\nautomatic: amount from the built-in ephemeris (date from the\nfile name), which pole faces us is tested while stacking.':
+        'Neigung der Polachse zur Erde (planetozentrische Breite der Erde).\n> 0: der obere Pol im Bild ist zu uns geneigt.\nautomatisch: Betrag aus der eingebauten Ephemeride (Datum aus dem\nDateinamen), welcher Pol zu uns zeigt, wird beim Stacken getestet.',
+    'Tilt towards Earth':
+        'Neigung zur Erde',
+    'Total: %.1f s':
+        'Gesamt: %.1f s',
+    'Track moons (planet)':
+        'Monde nachführen (Planet)',
+    'Two passes (reference from the warp stack)':
+        'Zwei Durchläufe (Referenz aus Warp-Stack)',
+    'Two passes (reference from the warp stack), 16 bit TIFF output':
+        'Zwei Durchläufe (Referenz aus dem Warp-Stack), 16-bit-TIFF-Ausgabe',
+    'Unsupported bit depth %d':
+        'Nicht unterstützte Bittiefe %d',
+    'Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f against %.3f at +180°)':
+        'Video %d: Achse %.1f° (erstes Video %.1f°) -> Bild um %+.1f° gedreht%s (Übereinstimmung %.3f gegen %.3f bei +180°)',
+    'Videos (drag & drop works too):':
+        'Videos (auch per Drag & Drop):',
+    'Warp accuracy':
+        'Warp-Genauigkeit',
+    'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
+        'Warp-Feld: dichter optischer Fluss (DIS) pro Pixel, Subpixel-Entzerrung jedes Bildes',
+    'WarpStacker %s (console)':
+        'WarpStacker %s (Konsole)',
+    'all videos as one recording (e.g. 4 GB parts), sorted by name':
+        'alle Videos als eine Aufnahme (z. B. 4-GB-Teile), nach Namen sortiert',
+    'assumed 10 ms per frame':
+        'angenommen 10 ms pro Bild',
+    'automatic':
+        'automatisch',
+    'away':
+        'weg',
+    'cancelling…':
+        'breche ab…',
+    'clouds %s%s %.4f':
+        'Wolken %s%s %.4f',
+    'date from %s':
+        'Datum aus %s',
+    'date from file name':
+        'Datum aus Dateinamen',
+    'derotation (planet mode)':
+        'Derotation (Planet-Modus)',
+    'derotation: clouds move to the right / left in the image (otherwise automatic)':
+        'Derotation: Wolken ziehen im Bild nach rechts / links (sonst automatisch)',
+    'do not remove hot/cold pixels':
+        'Hot-/Cold-Pixel nicht entfernen',
+    'do not track moons':
+        'Monde nicht nachführen',
+    'done (%.0f s)':
+        'fertig (%.0f s)',
+    'downwards':
+        'nach unten',
+    'duration %.1f s':
+        'Dauer %.1f s',
+    'exposure %.2f ms':
+        'Belichtung %.2f ms',
+    'file date':
+        'Dateidatum',
+    'file names (%.1f ms per frame)':
+        'Dateinamen (%.1f ms pro Bild)',
+    'flow at quarter resolution':
+        'Fluss in viertel Auflösung',
+    'frame 0':
+        'Bild 0',
+    'frame rate in the file header (%.1f ms per frame)':
+        'Bildrate im Dateikopf (%.1f ms pro Bild)',
+    'global shift only (comparison)':
+        'nur globale Verschiebung (Vergleich)',
+    'language of the messages (default: system)':
+        'Sprache der Meldungen (Standard: System)',
+    'lower':
+        'unterer',
+    'next to the video':
+        'neben dem Video',
+    'no data yet':
+        'noch keine Daten',
+    'no dispersion correction':
+        'keine Dispersionskorrektur',
+    'no known values':
+        'keine bekannten Werte',
+    'not readable, ':
+        'nicht lesbar, ',
+    'pause(s) between the files: %s min':
+        'Pause(n) zwischen den Dateien: %s min',
+    'polar axis in degrees (otherwise automatic)':
+        'Polachse in Grad (sonst automatisch)',
+    'ready':
+        'bereit',
+    'select per image region':
+        'Auswahl pro Bildregion',
+    'settings file (%.2f ms per frame)':
+        'Einstellungsdatei (%.2f ms pro Bild)',
+    'settings from %s%s: %s':
+        'Einstellungen aus %s%s: %s',
+    'tilt %+.1f° (given, > 0 = upper pole towards us)':
+        'Neigung %+.1f° (vorgegeben, > 0 = oberer Pol zu uns)',
+    'tilt %.1f° (ephemeris %s), which pole faces us: while stacking':
+        'Neigung %.1f° (Ephemeride %s), welcher Pol zu uns zeigt: beim Stacken',
+    'tilt of the axis towards Earth in degrees, > 0 = upper pole towards us (otherwise automatic from the ephemeris)':
+        'Neigung der Achse zur Erde in Grad, > 0 = oberer Pol zu uns (sonst automatisch aus Ephemeride)',
+    'to the left':
+        'nach links',
+    'to the right':
+        'nach rechts',
+    'today':
+        'heute',
+    'towards us':
+        'zu uns',
+    'upper':
+        'oberer',
+    'upwards':
+        'nach oben',
+    'with --combine: reference from all videos (default: first video only, with derotation the video with the best image quality)':
+        'mit --combine: Referenz aus allen Videos (Standard: nur erstes Video, mit Derotation das Video mit der besten Bildqualität)',
+    '⚙ Settings':
+        '⚙ Einstellungen',
+}
+
+ES = {
+    ' (+%d more)':
+        ' (+%d más)',
+    ' (first video only)':
+        ' (solo el primer vídeo)',
+    ' (given)':
+        ' (indicado)',
+    ' (lower pole towards us)':
+        ' (polo inferior hacia nosotros)',
+    ' (per region)':
+        ' (por región)',
+    ' (upper pole towards us)':
+        ' (polo superior hacia nosotros)',
+    ' (upside down)':
+        ' (invertido)',
+    ' (video %d, best image quality)':
+        ' (vídeo %d, mejor calidad de imagen)',
+    ' / upper pole %s':
+        ' / polo superior %s',
+    '%d frames':
+        '%d imágenes',
+    '%d of %d frames':
+        '%d de %d imágenes',
+    '%d videos combined: %s frames':
+        '%d vídeos combinados: %s imágenes',
+    '%d x %d, %d frames':
+        '%d x %d, %d imágenes',
+    '%dx%d, %d frames, ':
+        '%dx%d, %d imágenes, ',
+    '%s has a different frame size (%dx%d instead of %dx%d)':
+        '%s tiene otro tamaño de imagen (%dx%d en lugar de %dx%d)',
+    '%s of %d frames: %.1f s':
+        '%s de %d imágenes: %.1f s',
+    '%s: %d frames, %dx%d':
+        '%s: %d imágenes, %dx%d',
+    '%s: %d frames, %dx%d%s':
+        '%s: %d imágenes, %dx%d%s',
+    ', colour':
+        ', color',
+    '2nd pass with the reference from the warp corrected stack':
+        '2.ª pasada con la referencia del apilado corregido con warp',
+    'AVI without video format':
+        'AVI sin formato de vídeo',
+    'Add videos…':
+        'Añadir vídeos…',
+    'Alignment':
+        'Alineación',
+    'All videos as one recording (4 GB parts)':
+        'Combinar todos los vídeos (partes de 4 GB)',
+    'Analysis':
+        'Análisis',
+    'Analysis: %.1f s':
+        'Análisis: %.1f s',
+    'Attention: frame size differs from the first video (%dx%d): %s - these videos cannot be stacked together.':
+        'Atención: tamaño de imagen distinto del primer vídeo (%dx%d): %s - estos vídeos no se pueden apilar juntos.',
+    'Bayer pattern':
+        'Patrón Bayer',
+    'Best frames':
+        'Mejores imágenes',
+    'Cancel':
+        'Cancelar',
+    'Cancelled.':
+        'Cancelado.',
+    'Cannot open the video':
+        'No se puede abrir el vídeo',
+    'Cannot open video: %s':
+        'No se puede abrir el vídeo: %s',
+    'Choose a video':
+        'Elija un vídeo',
+    'Choose videos':
+        'Elegir vídeos',
+    'Clouds move to the left':
+        'Las nubes se mueven a la izquierda',
+    'Clouds move to the right':
+        'Las nubes se mueven a la derecha',
+    'Combine several videos into one recording, even with a rotated camera':
+        'Combinar varios vídeos en una grabación, incluso con la cámara girada',
+    'Compressed AVI (%r)':
+        'AVI comprimido (%r)',
+    'Contact:':
+        'Contacto:',
+    'Correct atmospheric dispersion':
+        'Corregir la dispersión atmosférica',
+    'Crop edges below':
+        'Recortar bordes bajo',
+    'Date (newest first)':
+        'Fecha (más reciente primero)',
+    'Date (oldest first)':
+        'Fecha (más antigua primero)',
+    'Derotation':
+        'Derrotación',
+    'Derotation %s: recording time %.1f min (time from %s), rotation %.1f°, axis %.1f°%s, radius %.0f px':
+        'Derrotación %s: duración %.1f min (tiempo de %s), giro %.1f°, eje %.1f°%s, radio %.0f px',
+    'Derotation for Jupiter, Saturn and Mars (spheroid geometry, ephemeris, automatic direction)':
+        'Derrotación para Júpiter, Saturno y Marte (geometría esferoidal, efemérides, sentido automático)',
+    'Derotation prepared: %.1f s':
+        'Derrotación preparada: %.1f s',
+    'Derotation: %s pole in the image is tilted %.1f° towards us':
+        'Derrotación: el polo %s de la imagen está inclinado %.1f° hacia nosotros',
+    'Derotation: axis %.1f°, %.1f min, clouds %s, tilt %.1f°%s':
+        'Derrotación: eje %.1f°, %.1f min, nubes %s, inclinación %.1f°%s',
+    'Derotation: clouds move %s in the image (automatic)':
+        'Derrotación: las nubes se mueven %s en la imagen (automático)',
+    'Derotation: clouds move %s in the image (given)':
+        'Derrotación: las nubes se mueven %s en la imagen (indicado)',
+    'Derotation: direction of rotation uncertain (difference %.4f). With %.1f° rotation a wrong direction makes at most about %.1f px; otherwise set it under "Direction".':
+        'Derrotación: sentido de giro dudoso (diferencia %.4f). Con %.1f° de giro un sentido equivocado supone como mucho unos %.1f px; si no, indíquelo en "Sentido".',
+    'Derotation: long recording (%.0f min) - reference only from the middle videos (%s)':
+        'Derrotación: grabación larga (%.0f min) - referencia solo de los vídeos centrales (%s)',
+    'Derotation: match early/late: ':
+        'Derrotación: coincidencia inicio/final: ',
+    'Derotation: reference from video %d of %d (best image quality: %s)':
+        'Derrotación: referencia del vídeo %d de %d (mejor calidad de imagen: %s)',
+    'Derotation: reference time %.1f min after start (recording %.1f min)':
+        'Derrotación: momento de referencia %.1f min tras el inicio (grabación %.1f min)',
+    'Derotation: rotation too small, not needed':
+        'Derrotación: giro demasiado pequeño, no hace falta',
+    'Derotation: tilt of the axis towards Earth %+.1f° (given)':
+        'Derrotación: inclinación del eje hacia la Tierra %+.1f° (indicada)',
+    'Derotation: tilt of the axis towards Earth %.1f° (ephemeris, %s %s)':
+        'Derrotación: inclinación del eje hacia la Tierra %.1f° (efemérides, %s %s)',
+    'Direction':
+        'Sentido',
+    'Direction of the polar axis in the image (0° = horizontal, 90° = vertical).\nautomatic: from the direction of the belts.':
+        'Dirección del eje polar en la imagen (0° = horizontal, 90° = vertical).\nautomático: a partir de la dirección de las bandas.',
+    'Dispersion corrected: red %+.2f/%+.2f px, blue %+.2f/%+.2f px (y/x)':
+        'Dispersión corregida: rojo %+.2f/%+.2f px, azul %+.2f/%+.2f px (y/x)',
+    'Error in a stacking process (see console)':
+        'Error en un proceso de apilado (ver consola)',
+    'Fast (flow at quarter resolution)':
+        'Rápida (flujo a un cuarto de resolución)',
+    'First frame: axis %.1f°%s, radius %.0f px\n%s':
+        'Primera imagen: eje %.1f°%s, radio %.0f px\n%s',
+    'Frame':
+        'Imagen',
+    'Frame offset (pixels), ±%.0f px; red = rejected':
+        'Desplazamiento de imagen (píxeles), ±%.0f px; rojo = descartada',
+    'Frame size':
+        'Tamaño de imagen',
+    'Free software under the GNU General Public License v3 or later. Without any warranty.<br>Uses PyQt (GPL v3), Qt (LGPL v3), OpenCV (Apache 2.0) and NumPy (BSD).':
+        'Software libre bajo la GNU General Public License v3 o posterior. Sin ninguna garantía.<br>Usa PyQt (GPL v3), Qt (LGPL v3), OpenCV (Apache 2.0) y NumPy (BSD).',
+    'Global alignment':
+        'Alineación global',
+    'Global alignment by phase correlation, even with large jumps caused by wind':
+        'Alineación global por correlación de fase, incluso con grandes saltos por el viento',
+    'Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected':
+        'Alineación global: %.1f s, saltos de hasta %.0f px, %d de %d imágenes descartadas',
+    'High (flow at half resolution)':
+        'Alta (flujo a media resolución)',
+    'In which direction do the cloud features move in the video (as\nWarpStacker shows the image)? automatic: comparison of early and\nlate frames. Rule of thumb without a mirror (no star diagonal):\nnorth up -> to the right, south up -> to the left.\nA star diagonal reverses this. Jupiter: the GRS lies in the south.':
+        '¿Hacia dónde se mueven las nubes en el vídeo (tal como\nWarpStacker muestra la imagen)? automático: comparación de las\nimágenes iniciales y finales. Regla sin espejo (sin diagonal):\nnorte arriba -> a la derecha, sur arriba -> a la izquierda.\nUna diagonal lo invierte. Júpiter: la GMR está en el sur.',
+    'Language':
+        'Idioma',
+    'Licences (folder licenses)':
+        'Licencias (carpeta licenses)',
+    'Local selection: %d regions, %d frames involved (%.1f s)':
+        'Selección local: %d regiones, %d imágenes usadas (%.1f s)',
+    'Manual: %s (not found)':
+        'Manual: %s (no encontrado)',
+    'Minimum overlap':
+        'Solapamiento mínimo',
+    'Mode':
+        'Modo',
+    'Moon / surface':
+        'Luna / superficie',
+    'Moon at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f':
+        'Luna en x=%.0f y=%.0f: se mueve %.1f px, S/R por imagen aprox. %.1f',
+    'Moon at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed':
+        'Luna en x=%.0f y=%.0f: sin movimiento medible (%.1f ± %.1f px), no hace falta seguirla',
+    'Moon tracking, hot/cold pixel removal, atmospheric dispersion correction':
+        'Seguimiento de lunas, eliminación de píxeles calientes/fríos, corrección de la dispersión atmosférica',
+    'Moons: %d found and tracked (%.1f s)':
+        'Lunas: %d encontradas y seguidas (%.1f s)',
+    'Moons: none found':
+        'Lunas: no se encontró ninguna',
+    'Moons: none to track':
+        'Lunas: ninguna que seguir',
+    'Moons: object at x=%.0f y=%.0f too close to the planet, not tracked':
+        'Lunas: objeto en x=%.0f y=%.0f demasiado cerca del planeta, no se sigue',
+    'Moons: search failed (%s), no tracking':
+        'Lunas: fallo en la búsqueda (%s), sin seguimiento',
+    'Moons: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)':
+        'Lunas: trayectoria en x=%.0f y=%.0f descartada (se mueve %.0f px, demasiado rápido)',
+    'No frames in the video':
+        'No hay imágenes en el vídeo',
+    'No image data found in the AVI':
+        'No se encontraron datos de imagen en el AVI',
+    'Normalise brightness':
+        'Igualar el brillo',
+    'Not a SER file':
+        'No es un archivo SER',
+    'Not an AVI file':
+        'No es un archivo AVI',
+    'Note: according to %s the Bayer pattern is %s, set is %s':
+        'Aviso: según %s el patrón Bayer es %s, el ajustado es %s',
+    'Note: parts of the planet are only contained in some of the frames (planet near the frame edge in some videos) - more noise there.':
+        'Aviso: partes del planeta solo aparecen en algunas imágenes (planeta cerca del borde en algunos vídeos) - ahí hay más ruido.',
+    'Off':
+        'No',
+    'Off (shift only, for comparison)':
+        'No (solo desplazamiento, para comparar)',
+    'Open the manual (PDF)':
+        'Abrir el manual (PDF)',
+    'Output folder':
+        'Carpeta de salida',
+    'Parallel on all processor cores, videos > 4 GB read directly from the file':
+        'En paralelo en todos los núcleos, vídeos > 4 GB leídos directamente del archivo',
+    'Pass 1 stacks against the reference from the best frames.\nPass 2 takes the warp corrected result as the new\nreference and stacks all frames again.':
+        'La pasada 1 apila contra la referencia de las mejores imágenes.\nLa pasada 2 toma el resultado corregido con warp como nueva\nreferencia y apila todas las imágenes otra vez.',
+    'Pass 2: new reference from the warp corrected stack':
+        'Pasada 2: nueva referencia del apilado corregido con warp',
+    'Planet':
+        'Planeta',
+    'Planet geometry in the first frame cannot be determined: %s':
+        'No se puede determinar la geometría del planeta en la primera imagen: %s',
+    'Polar axis':
+        'Eje polar',
+    'Processes':
+        'Procesos',
+    'Ranking':
+        'Clasificación',
+    'Ranking with brightness normalised sharpness, selection global or per image region':
+        'Clasificación por nitidez normalizada al brillo, selección global o por región de la imagen',
+    'Reference':
+        'Referencia',
+    'Reference from %d frames%s: %.1f s':
+        'Referencia de %d imágenes%s: %.1f s',
+    'Region size':
+        'Tamaño de región',
+    'Remove':
+        'Quitar',
+    'Remove hot/cold pixels':
+        'Eliminar píxeles calientes/fríos',
+    'Result':
+        'Resultado',
+    'Rotate the planet in every frame back to the time of the reference\n(time from file names / frame rate / SER time stamps)':
+        'Girar el planeta en cada imagen hasta el momento de la referencia\n(tiempo de los nombres de archivo / velocidad de imagen / marcas de tiempo SER)',
+    'Rotation between the videos: cannot be determined (%s)':
+        'Giro entre los vídeos: no se puede determinar (%s)',
+    'SER time stamps':
+        'marcas de tiempo SER',
+    'Saved: %s':
+        'Guardado: %s',
+    'Searching moons':
+        'Buscando lunas',
+    'Select best frames per image region':
+        'Elegir las mejores imágenes por región',
+    'Sensor defects':
+        'Defectos del sensor',
+    'Sensor defects: %d pixels corrected (%d hot, %d cold)':
+        'Defectos del sensor: %d píxeles corregidos (%d calientes, %d fríos)',
+    'Sensor defects: none found':
+        'Defectos del sensor: ninguno',
+    'Settings':
+        'Ajustes',
+    'Sharpness (sorted, brightness normalised), stacked: %s':
+        'Nitidez (ordenada, normalizada al brillo), apiladas: %s',
+    'Sharpness over time (orange = best %d), end against start: %+.0f %%':
+        'Nitidez en el tiempo (naranja = mejores %d), final frente a inicio: %+.0f %%',
+    'Skipped (no AVI/SER): %s':
+        'Omitidos (no son AVI/SER): %s',
+    'Sorting in the file dialog':
+        'Orden en el diálogo de archivos',
+    'Stack':
+        'Apilar',
+    'Stacker for planets and the Moon with a warp field.':
+        'Apilador para planetas y la Luna con campo warp.',
+    'Stacking':
+        'Apilado',
+    'Stacking %d/2':
+        'Apilado %d/2',
+    'Stacking of planetary and lunar videos (AVI, SER) without alignment boxes':
+        'Apilado de vídeos planetarios y lunares (AVI, SER) sin cajas de alineación',
+    'TIFF could not be written: %s':
+        'No se pudo escribir el TIFF: %s',
+    'The language changes after a restart of WarpStacker.':
+        'El idioma cambia al reiniciar WarpStacker.',
+    'The reference appears after stacking':
+        'La referencia aparece tras el apilado',
+    'The result appears after stacking':
+        'El resultado aparece tras el apilado',
+    'The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).':
+        'Los vídeos se ordenan por nombre y se apilan juntos.\nLa referencia procede de un solo vídeo (rotación).',
+    'Tilt of the polar axis towards Earth (planetocentric latitude of Earth).\n> 0: the upper pole in the image is tilted towards us.\nautomatic: amount from the built-in ephemeris (date from the\nfile name), which pole faces us is tested while stacking.':
+        'Inclinación del eje polar hacia la Tierra (latitud planetocéntrica de la Tierra).\n> 0: el polo superior de la imagen está inclinado hacia nosotros.\nautomático: valor de las efemérides integradas (fecha del nombre\nde archivo); qué polo mira hacia nosotros se prueba al apilar.',
+    'Tilt towards Earth':
+        'Inclinación hacia la Tierra',
+    'Track moons (planet)':
+        'Seguir lunas (planeta)',
+    'Two passes (reference from the warp stack)':
+        'Dos pasadas (referencia del apilado warp)',
+    'Two passes (reference from the warp stack), 16 bit TIFF output':
+        'Dos pasadas (referencia del apilado warp), salida TIFF de 16 bits',
+    'Unsupported bit depth %d':
+        'Profundidad de bits no soportada: %d',
+    'Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f against %.3f at +180°)':
+        'Vídeo %d: eje %.1f° (primer vídeo %.1f°) -> imagen girada %+.1f°%s (coincidencia %.3f frente a %.3f a +180°)',
+    'Videos (drag & drop works too):':
+        'Vídeos (también arrastrando y soltando):',
+    'Warp accuracy':
+        'Precisión warp',
+    'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
+        'Campo warp: flujo óptico denso (DIS) por píxel, corrección subpíxel de cada imagen',
+    'WarpStacker %s (console)':
+        'WarpStacker %s (consola)',
+    'all videos as one recording (e.g. 4 GB parts), sorted by name':
+        'todos los vídeos como una grabación (p. ej. partes de 4 GB), ordenados por nombre',
+    'assumed 10 ms per frame':
+        'se suponen 10 ms por imagen',
+    'automatic':
+        'automático',
+    'away':
+        'alejado',
+    'cancelling…':
+        'cancelando…',
+    'clouds %s%s %.4f':
+        'nubes %s%s %.4f',
+    'date from %s':
+        'fecha de %s',
+    'date from file name':
+        'fecha del nombre de archivo',
+    'derotation (planet mode)':
+        'derrotación (modo planeta)',
+    'derotation: clouds move to the right / left in the image (otherwise automatic)':
+        'derrotación: las nubes se mueven a la derecha / izquierda en la imagen (si no, automático)',
+    'do not remove hot/cold pixels':
+        'no eliminar píxeles calientes/fríos',
+    'do not track moons':
+        'no seguir lunas',
+    'done (%.0f s)':
+        'terminado (%.0f s)',
+    'downwards':
+        'hacia abajo',
+    'duration %.1f s':
+        'duración %.1f s',
+    'exposure %.2f ms':
+        'exposición %.2f ms',
+    'file date':
+        'fecha del archivo',
+    'file names (%.1f ms per frame)':
+        'nombres de archivo (%.1f ms por imagen)',
+    'flow at quarter resolution':
+        'flujo a un cuarto de resolución',
+    'frame 0':
+        'imagen 0',
+    'frame rate in the file header (%.1f ms per frame)':
+        'velocidad de imagen en la cabecera (%.1f ms por imagen)',
+    'global shift only (comparison)':
+        'solo desplazamiento global (comparación)',
+    'language of the messages (default: system)':
+        'idioma de los mensajes (por defecto: el del sistema)',
+    'lower':
+        'inferior',
+    'next to the video':
+        'junto al vídeo',
+    'no data yet':
+        'todavía sin datos',
+    'no dispersion correction':
+        'sin corrección de dispersión',
+    'no known values':
+        'sin valores conocidos',
+    'not readable, ':
+        'no legible, ',
+    'pause(s) between the files: %s min':
+        'pausa(s) entre los archivos: %s min',
+    'polar axis in degrees (otherwise automatic)':
+        'eje polar en grados (si no, automático)',
+    'ready':
+        'listo',
+    'select per image region':
+        'selección por región de la imagen',
+    'settings file (%.2f ms per frame)':
+        'archivo de ajustes (%.2f ms por imagen)',
+    'settings from %s%s: %s':
+        'ajustes de %s%s: %s',
+    'tilt %+.1f° (given, > 0 = upper pole towards us)':
+        'inclinación %+.1f° (indicada, > 0 = polo superior hacia nosotros)',
+    'tilt %.1f° (ephemeris %s), which pole faces us: while stacking':
+        'inclinación %.1f° (efemérides %s), qué polo mira hacia nosotros: al apilar',
+    'tilt of the axis towards Earth in degrees, > 0 = upper pole towards us (otherwise automatic from the ephemeris)':
+        'inclinación del eje hacia la Tierra en grados, > 0 = polo superior hacia nosotros (si no, automática por efemérides)',
+    'to the left':
+        'a la izquierda',
+    'to the right':
+        'a la derecha',
+    'today':
+        'hoy',
+    'towards us':
+        'hacia nosotros',
+    'upper':
+        'superior',
+    'upwards':
+        'hacia arriba',
+    'with --combine: reference from all videos (default: first video only, with derotation the video with the best image quality)':
+        'con --combine: referencia de todos los vídeos (por defecto: solo el primer vídeo; con derrotación, el vídeo de mejor calidad)',
+    '⚙ Settings':
+        '⚙ Ajustes',
+}
+
+TABLES = {'de': DE, 'es': ES}

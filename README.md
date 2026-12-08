@@ -1,0 +1,89 @@
+# WarpStacker 0.10.0
+
+**Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
+
+WarpStacker turns thousands of short, seeing-distorted video frames (AVI, SER) into one
+low-noise, sharp 16 bit TIFF that is ready for sharpening (wavelets, deconvolution).
+Instead of alignment points it computes a dense optical-flow field (DIS) for every frame
+against a reference: every pixel gets its own sub-pixel shift, and the frame is corrected with
+one single interpolation. There are no box borders, no blending seams and no integer shifts.
+
+User interface in **English, German and Spanish** (menu *Settings > Language*).
+
+Manuals: [English](doc/WarpStacker_Manual_en.pdf) ·
+[Deutsch](doc/WarpStacker_Dokumentation_de.pdf) ·
+[Español](doc/WarpStacker_Manual_es.pdf)
+
+## Features
+- Uncompressed AVI (8/16 bit, also > 4 GB / OpenDML) and SER, read directly from the file
+  (memory mapped, no loading into RAM); colour (Bayer) and mono cameras
+- Automatic hot/cold pixel removal (no dark frame needed)
+- Ranking by brightness normalised sharpness; best X % globally or **per image region**
+- Global alignment by phase correlation over the whole field (large jumps caused by wind)
+- Warp field (DIS optical flow) at half or quarter resolution, smoothed
+- **Derotation** for Jupiter, Saturn and Mars: spheroid geometry, polar axis from the belts,
+  tilt towards Earth from a built-in ephemeris, automatic direction of rotation
+- **Combine several videos** (4 GB parts or a whole series) into one image, also with a rotated
+  camera (meridian flip); for long series the reference time is taken from a middle video
+- Moons moving during long recordings are tracked
+- Atmospheric dispersion correction (red/blue against green, sub-pixel, no resampling blur)
+- Optional second pass with the warp corrected stack as reference
+- Parallel on all CPU cores; graphical user interface and command line
+
+## Installation
+Linux (tested) or macOS. Parallel processing uses `fork`, so on Windows please use WSL.
+Python 3.8 or newer:
+
+    pip install -r requirements.txt        # numpy, opencv-python, PyQt5 (or PyQt6)
+
+## Usage
+Graphical user interface:
+
+    python3 warpstacker_gui.py [video.avi ...]
+
+Command line:
+
+    python3 -m warpstacker --cli -m planet -s 50 --derot Jupiter video.avi
+    python3 -m warpstacker --cli -m planet -c -l -s 50 -2 --derot Jupiter -o results/ *.avi
+    python3 -m warpstacker --cli -m surface -s 30 moon.ser
+    python3 -m warpstacker --cli --help
+
+| option | meaning |
+|---|---|
+| `-m planet\|surface` | mode (default: surface = Moon) |
+| `-s 50` | best frames in percent |
+| `-l`, `--tile 128` | selection per image region, region size |
+| `-c` | all videos as one recording (`--ref-all`: reference from all videos) |
+| `-2` | two passes |
+| `--derot off\|Jupiter\|Saturn\|Mars` | derotation (planet mode) |
+| `--axis`, `--sign auto\|right\|left`, `--tilt` | derotation geometry by hand |
+| `--bayer RGGB\|…\|Mono`, `--debayer` | colour |
+| `--no-defects`, `--no-moons`, `--no-adc`, `--no-warp`, `--fast` | switch steps off |
+| `-o DIR`, `-p N`, `--lang en\|de\|es` | output folder, processes, language |
+
+Output: `<video>_warp_50.tif`; tags: `L` per region, `_2p` two passes, `_Nkombi` N videos
+combined, `_derot` (`R`/`L` direction given by hand), `_shift_` without warp.
+
+## Language
+English, Deutsch, Español. GUI: *Settings > Language* (applies after a restart).
+Command line: `--lang de`. Everywhere: environment variable `WARPSTACKER_LANG=en|de|es`.
+Default: the language of the system. Translations live in `warpstacker/i18n.py`
+(English source texts, tables `DE` and `ES`); further languages are welcome.
+
+## Project layout
+    warpstacker_gui.py     start the GUI
+    warpstacker/           package: engine.py (stacking), video.py (AVI/SER), derotation.py,
+                           dispersion.py, gui.py, cli.py, i18n.py, about.py
+    doc/                   manuals (PDF) in English, German and Spanish
+    licenses/               licence texts (GPL v3 and the libraries used)
+
+## Licence
+Copyright © 2026 Peter Müller, Corralejo, Las Palmas, España — pem.fue@gmail.com
+
+WarpStacker is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of
+the License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY.
+See [LICENSE](LICENSE) and [licenses/README.txt](licenses/README.txt) (libraries used:
+PyQt GPL v3, Qt LGPL v3, OpenCV Apache 2.0, opencv-python MIT, NumPy BSD).
+
+Version history: [CHANGELOG.md](CHANGELOG.md)

@@ -1,0 +1,98 @@
+# -*- coding: utf-8 -*-
+# WarpStacker - Copyright (C) 2026 Peter Müller, Corralejo, Las Palmas, España
+# SPDX-License-Identifier: GPL-3.0-or-later  (see licenses/)
+import argparse
+import os
+import sys
+
+from .engine import Params, Stacker, save_tiff16
+from .i18n import _
+
+
+def output_name(path, p, outdir=None):
+    combined = isinstance(path, (list, tuple)) and len(path) > 1
+    nvid = len(path) if combined else 1
+    if isinstance(path, (list, tuple)):
+        path = path[0]
+    base = os.path.splitext(os.path.basename(path))[0]
+    if combined:
+        base += '_%dkombi' % nvid       # number of combined videos
+    tag = '_warp_%g' % p.select_percent
+    if p.local_selection:
+        tag += 'L'
+    if p.two_pass:
+        tag += '_2p'
+    if p.derotate in ('Jupiter', 'Saturn', 'Mars'):
+        tag += '_derot' + {1: 'R', -1: 'L'}.get(getattr(p, 'derot_sign', 0), '')
+    if p.flow_preset == 'none':
+        tag = tag.replace('_warp', '_shift')
+    name = (base + tag + '.tif').replace(' ', '_')      # no blanks in output file names
+    return os.path.join(outdir or os.path.dirname(os.path.abspath(path)), name)
+
+
+def main(argv=None):
+    from . import __version__
+    from . import i18n
+    args = sys.argv[1:] if argv is None else argv
+    for k, a_ in enumerate(args):          # language before building the help texts
+        if a_.startswith('--lang='):
+            i18n.set_language(a_.split('=', 1)[1])
+        elif a_ == '--lang' and k + 1 < len(args):
+            i18n.set_language(args[k + 1])
+    print('WarpStacker %s' % __version__)
+    a = argparse.ArgumentParser(description=_('WarpStacker %s (console)') % __version__)
+    a.add_argument('video', nargs='+')
+    a.add_argument('-m', '--mode', choices=['planet', 'surface'], default='surface')
+    a.add_argument('-s', '--select', type=float, default=50.)
+    a.add_argument('-l', '--local', action='store_true', help=_('select per image region'))
+    a.add_argument('--tile', type=int, default=128)
+    a.add_argument('--bayer', default='RGGB')
+    a.add_argument('--debayer', default='Bilinear')
+    a.add_argument('-p', '--processes', type=int, default=0)
+    a.add_argument('--no-defects', action='store_true', help=_('do not remove hot/cold pixels'))
+    a.add_argument('--no-warp', action='store_true', help=_('global shift only (comparison)'))
+    a.add_argument('-c', '--combine', action='store_true',
+                   help=_('all videos as one recording (e.g. 4 GB parts), sorted by name'))
+    a.add_argument('--ref-all', action='store_true',
+                   help=_('with --combine: reference from all videos (default: first video only, with derotation the video with the best image quality)'))
+    a.add_argument('-2', '--two-pass', action='store_true',
+                   help=_('2nd pass with the reference from the warp corrected stack'))
+    a.add_argument('--derot', default='off', choices=['off', 'Aus', 'Jupiter', 'Saturn', 'Mars'],
+                   help=_('derotation (planet mode)'))
+    a.add_argument('--axis', type=float, default=None, help=_('polar axis in degrees (otherwise automatic)'))
+    a.add_argument('--sign', default='auto', choices=['auto', 'right', 'left', 'rechts', 'links'],
+                   help=_('derotation: clouds move to the right / left in the image (otherwise automatic)'))
+    a.add_argument('--tilt', type=float, default=None,
+                   help=_('tilt of the axis towards Earth in degrees, > 0 = upper pole towards us (otherwise automatic from the ephemeris)'))
+    a.add_argument('--no-moons', action='store_true', help=_('do not track moons'))
+    a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))
+    a.add_argument('--fast', action='store_true', help=_('flow at quarter resolution'))
+    a.add_argument('-o', '--outdir')
+    a.add_argument('--lang', choices=['en', 'de', 'es'], help=_('language of the messages (default: system)'))
+    o = a.parse_args(argv)
+    jobs = [sorted(o.video)] if o.combine else o.video
+    for v in jobs:
+        p = Params(mode=o.mode, select_percent=o.select, local_selection=o.local, tile=o.tile,
+                   bayer=o.bayer, debayer=o.debayer, processes=o.processes,
+                   flow_scale=4 if o.fast else 2, fix_defects=not o.no_defects,
+                   flow_preset='none' if o.no_warp else 'medium',
+                   two_pass=o.two_pass, ref_first_video=not o.ref_all,
+                   dispersion=not o.no_adc, track_moons=not o.no_moons,
+                   derotate=o.derot, derot_axis=o.axis, derot_sign={'auto': 0, 'right': 1, 'left': -1, 'rechts': 1, 'links': -1}[o.sign],
+                   derot_tilt=o.tilt)
+        last = {}
+
+        def prog(stage, f):
+            k = int(f * 10)
+            if last.get(stage) != k:
+                last[stage] = k
+                print('  %s %d %%' % (stage, k * 10), file=sys.stderr)
+        s = Stacker(v, p, progress=prog, log=print)
+        img = s.run()
+        out = output_name(v, p, o.outdir)
+        save_tiff16(out, img, s.video.bit_depth)
+        print('->', out)
+
+
+if __name__ == '__main__':
+    main()

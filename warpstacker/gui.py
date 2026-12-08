@@ -1,0 +1,921 @@
+# -*- coding: utf-8 -*-
+# WarpStacker - Copyright (C) 2026 Peter Müller, Corralejo, Las Palmas, España
+# SPDX-License-Identifier: GPL-3.0-or-later  (see licenses/)
+"""WarpStacker GUI (PyQt6 oder PyQt5)."""
+import os
+import sys
+import time
+import traceback
+
+import numpy as np
+
+try:
+    from PyQt6 import QtCore, QtGui, QtWidgets
+    QT6 = True
+except ImportError:
+    from PyQt5 import QtCore, QtGui, QtWidgets
+    QT6 = False
+
+from . import __version__
+from .engine import Params, Stacker, Cancelled, save_tiff16
+from .cli import output_name
+from .video import open_video
+from . import i18n
+from .i18n import _
+
+Qt = QtCore.Qt
+USER_ROLE = Qt.ItemDataRole.UserRole if QT6 else Qt.UserRole
+DISPLAY_ROLE = Qt.ItemDataRole.DisplayRole if QT6 else Qt.DisplayRole
+HORIZONTAL = Qt.Orientation.Horizontal if QT6 else Qt.Horizontal
+USER_ROLE2 = int(getattr(USER_ROLE, 'value', USER_ROLE)) + 1     # frame size of a list entry
+if QT6:
+    ALIGN_CENTER = Qt.AlignmentFlag.AlignCenter
+    KEEP_ASPECT = Qt.AspectRatioMode.KeepAspectRatio
+    SMOOTH = Qt.TransformationMode.SmoothTransformation
+    FMT_RGB = QtGui.QImage.Format.Format_RGB888
+    FMT_GRAY = QtGui.QImage.Format.Format_Grayscale8
+    HORIZONTAL = Qt.Orientation.Horizontal
+    ANTIALIAS = QtGui.QPainter.RenderHint.Antialiasing
+    DASH = Qt.PenStyle.DashLine
+    NOPEN, NOBRUSH = Qt.PenStyle.NoPen, Qt.BrushStyle.NoBrush
+else:
+    ALIGN_CENTER = Qt.AlignCenter
+    KEEP_ASPECT = Qt.KeepAspectRatio
+    SMOOTH = Qt.SmoothTransformation
+    FMT_RGB = QtGui.QImage.Format_RGB888
+    FMT_GRAY = QtGui.QImage.Format_Grayscale8
+    HORIZONTAL = Qt.Horizontal
+    ANTIALIAS = QtGui.QPainter.Antialiasing
+    DASH = Qt.DashLine
+    NOPEN, NOBRUSH = Qt.NoPen, Qt.NoBrush
+
+VIDEO_FILTER = 'Videos (*.avi *.AVI *.ser *.SER)'
+VIDEO_EXT = ('.avi', '.ser')
+
+
+def to_qimage(img):
+    """float/uint image (BGR or mono) -> 8 bit QImage with a percentile stretch."""
+    a = np.asarray(img, dtype=np.float32)
+    lo, hi = np.percentile(a, 0.05), np.percentile(a, 99.95)
+    a = np.clip((a - lo) * (255. / max(hi - lo, 1e-6)), 0, 255).astype(np.uint8)
+    if a.ndim == 3:
+        a = np.ascontiguousarray(a[..., ::-1])
+        h, w, _u = a.shape
+        q = QtGui.QImage(a.data, w, h, 3 * w, FMT_RGB)
+    else:
+        a = np.ascontiguousarray(a)
+        h, w = a.shape
+        q = QtGui.QImage(a.data, w, h, w, FMT_GRAY)
+    return q.copy()
+
+
+_INFO_CACHE = {}
+
+
+def _quick_header(path):
+    """(width, height, frames) from the first 64 KB of an AVI / SER file (no index scan)."""
+    import struct
+    with open(path, 'rb') as fh:
+        head = fh.read(65536)
+    if path.lower().endswith('.ser'):
+        if len(head) < 42:
+            return None
+        w, h = struct.unpack_from('<ii', head, 26)
+        n = struct.unpack_from('<i', head, 38)[0]
+        return w, h, n
+    k = head.find(b'avih')
+    if k < 0 or len(head) < k + 48:
+        return None
+    n, = struct.unpack_from('<I', head, k + 8 + 16)
+    w, h = struct.unpack_from('<II', head, k + 8 + 32)
+    j = head.find(b'dmlh')                  # OpenDML: total frames over all RIFF parts
+    if j >= 0 and len(head) >= j + 12:
+        n = max(n, struct.unpack_from('<I', head, j + 8)[0])
+    return w, h, n
+
+
+def _video_info_cached(path):
+    """'640 x 480, N Bilder' (header only), cached by path and modification time."""
+    try:
+        key = (path, os.path.getmtime(path))
+    except OSError:
+        return ''
+    if key not in _INFO_CACHE:
+        try:
+            w, h, n = _quick_header(path)
+            _INFO_CACHE[key] = _('%d x %d, %d frames') % (w, h, n) if n else '%d x %d' % (w, h)
+        except Exception:
+            _INFO_CACHE[key] = '?'
+    return _INFO_CACHE[key]
+
+
+class _SizeProxy(QtCore.QIdentityProxyModel):
+    """File dialog model: the 'Type' column shows the frame size of AVI/SER files."""
+    COL = 2
+
+    def data(self, index, role=DISPLAY_ROLE):
+        if index.isValid() and index.column() == self.COL and role == DISPLAY_ROLE:
+            src = self.sourceModel()
+            si = self.mapToSource(index)
+            path = src.filePath(si) if hasattr(src, 'filePath') else ''
+            if path.lower().endswith(VIDEO_EXT) and not src.isDir(si):
+                return _video_info_cached(path)
+        return super().data(index, role)
+
+    def headerData(self, section, orientation, role=DISPLAY_ROLE):
+        if section == self.COL and role == DISPLAY_ROLE and orientation == HORIZONTAL:
+            return _('Frame size')
+        return super().headerData(section, orientation, role)
+
+
+class ImageView(QtWidgets.QLabel):
+    def __init__(self, text=''):
+        super().__init__(text)
+        self.setAlignment(ALIGN_CENTER)
+        self.setMinimumSize(200, 150)
+        self._pix = None
+        self.setStyleSheet('background:#111; color:#888')
+
+    def set_image(self, img):
+        self._pix = QtGui.QPixmap.fromImage(to_qimage(img))
+        self._geom = None
+        self._update()
+
+    def set_geometry(self, geom, label=''):
+        """Overlay: planet outline, polar axis and a 15° grid (geom in image pixel coords)."""
+        self._geom = geom
+        self._geom_label = label
+        self._update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._update()
+
+    def _update(self):
+        if self._pix is None:
+            return
+        pm = self._pix.scaled(self.size(), KEEP_ASPECT, SMOOTH)
+        g = getattr(self, '_geom', None)
+        if g is not None:
+            s = pm.width() / self._pix.width()
+            draw_geometry(pm, g, s, getattr(self, '_geom_label', ''))
+        self.setPixmap(pm)
+
+
+def draw_geometry(pm, g, s, label=''):
+    """Draw outline, grid (every 15°) and polar axis of the planet onto pixmap pm (scale s).
+    The grid follows the tilt of the axis towards the observer (hidden parts left out)."""
+    import math
+    p = QtGui.QPainter(pm)
+    p.setRenderHint(ANTIALIAS)
+    r = math.radians
+
+    def line(pts3):
+        seg = []
+        for lat, lon in pts3:
+            x, y, z = g.project(math.cos(lat) * math.sin(lon), math.sin(lat),
+                                math.cos(lat) * math.cos(lon))
+            if z >= 0:
+                seg.append(QtCore.QPointF(x * s, y * s))
+            elif seg:
+                if len(seg) > 1:
+                    p.drawPolyline(QtGui.QPolygonF(seg))
+                seg = []
+        if len(seg) > 1:
+            p.drawPolyline(QtGui.QPolygonF(seg))
+    p.setPen(QtGui.QPen(QtGui.QColor(80, 220, 255, 150), 1))
+    for lat in range(-75, 90, 15):
+        line([(r(lat), r(l)) for l in range(-180, 181, 3)])
+    for lon in range(-180, 180, 15):
+        line([(r(b), r(lon)) for b in range(-90, 91, 3)])
+    # equator a bit stronger
+    p.setPen(QtGui.QPen(QtGui.QColor(80, 220, 255, 230), 1.5))
+    line([(0., r(l)) for l in range(-180, 181, 3)])
+    # outline (limb): ellipse with semi axes re and the apparent polar radius
+    p.setPen(QtGui.QPen(QtGui.QColor(255, 220, 60, 220), 1.5))
+    p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(
+        (g.cx + math.cos(t) * g.re * g.e[0] + math.sin(t) * g.ra * g.a[0]) * s,
+        (g.cy + math.cos(t) * g.re * g.e[1] + math.sin(t) * g.ra * g.a[1]) * s)
+        for t in [k * math.pi / 60 for k in range(121)]]))
+    # polar axis through the poles, extended beyond the limb
+    p.setPen(QtGui.QPen(QtGui.QColor(255, 80, 80, 230), 2))
+    n = g.project(0., 1., 0.)
+    sp = g.project(0., -1., 0.)
+    dx, dy = n[0] - g.cx, n[1] - g.cy
+    L = 1.25 * g.ra / max(math.hypot(dx, dy), 1e-6)
+    p.drawLine(QtCore.QPointF((g.cx - L * dx) * s, (g.cy - L * dy) * s),
+               QtCore.QPointF((g.cx + L * dx) * s, (g.cy + L * dy) * s))
+    # mark the visible pole
+    p.setBrush(QtGui.QColor(255, 80, 80))
+    for q in (n, sp):
+        if q[2] > 0.02 * g.re:
+            p.drawEllipse(QtCore.QPointF(q[0] * s, q[1] * s), 4, 4)
+    p.setBrush(NOBRUSH)
+    if label:
+        p.setPen(QtGui.QColor(255, 220, 60))
+        for k, ln in enumerate(label.split('\n')):
+            p.drawText(8, 18 + 16 * k, ln)
+    p.end()
+
+
+class Plot(QtWidgets.QWidget):
+    """Tiny plot widget: ranking curve or shift scatter (no matplotlib needed)."""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+        self.data = None
+        self.setMinimumSize(200, 150)
+
+    def set_data(self, **d):
+        self.data = d
+        self.update()
+
+    def paintEvent(self, e):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(ANTIALIAS)
+        p.fillRect(self.rect(), QtGui.QColor('#111'))
+        if not self.data:
+            p.setPen(QtGui.QColor('#888'))
+            p.drawText(self.rect(), int(ALIGN_CENTER), _('no data yet'))
+            return
+        m = 36
+        w, h = self.width() - 2 * m, self.height() - 2 * m
+        p.setPen(QtGui.QColor('#555'))
+        p.drawRect(m, m, w, h)
+        if self.kind == 'rank':
+            qa = self.data['quality']
+            q = np.sort(qa)[::-1]
+            n_sel = self.data['n_stack']
+            qmax = q.max() + 1e-12
+            thr = q[min(n_sel, len(q)) - 1] / qmax if len(q) else 0.
+            h1 = int(h * 0.45)                    # top: sorted curve, bottom: over time
+            p.drawRect(m, m + h1 + m, w, h - h1 - m)
+            xs = m + np.arange(len(q)) * w / max(len(q) - 1, 1)
+            ys = m + h1 - q / qmax * h1
+            pts = [QtCore.QPointF(float(x), float(y)) for x, y in zip(xs, ys)]
+            p.setPen(QtGui.QPen(QtGui.QColor('#4fc3f7'), 1.5))
+            p.drawPolyline(QtGui.QPolygonF(pts))
+            xsel = m + n_sel * w / max(len(q) - 1, 1)
+            p.setPen(QtGui.QPen(QtGui.QColor('#ffb74d'), 1, DASH))
+            p.drawLine(QtCore.QPointF(xsel, m), QtCore.QPointF(xsel, m + h1))
+            p.setPen(QtGui.QColor('#ccc'))
+            p.drawText(m + 4, m - 8, _('Sharpness (sorted, brightness normalised), stacked: %s')
+                       % self.data['label'])
+            p.drawText(m - 14, m + h1 + 4, '0')
+            # quality over time (frame index), min..max scaled
+            idx = self.data.get('index')
+            if idx is not None and len(qa):
+                y0, hh2 = m + h1 + m, h - h1 - m
+                lo, hi = float(qa.min()), float(qa.max()) + 1e-12
+                n_all = max(int(self.data.get('n_frames', idx.max() + 1)) - 1, 1)
+                px = m + idx * w / n_all
+                py = y0 + hh2 - (qa - lo) / (hi - lo) * hh2
+                sel = qa / qmax >= thr
+                for mask, col in ((~sel, '#4fc3f7'), (sel, '#ffb74d')):
+                    p.setPen(NOPEN)
+                    p.setBrush(QtGui.QColor(col))
+                    for x, y in zip(px[mask], py[mask]):
+                        p.drawEllipse(QtCore.QPointF(float(x), float(y)), 1.3, 1.3)
+                p.setBrush(NOBRUSH)
+                p.setPen(QtGui.QColor('#ccc'))
+                tr = float(self.data.get('trend', 0.))
+                p.drawText(m + 4, y0 - 8, _('Sharpness over time (orange = best %d), end against start: %+.0f %%') % (n_sel, -tr + 0.))
+                p.drawText(m, y0 + hh2 + 16, _('frame 0'))
+                p.drawText(m + w - 60, y0 + hh2 + 16, str(n_all + 1))
+        else:
+            dx, dy, ok = self.data['dx'], self.data['dy'], self.data['ok']
+            r = max(float(np.abs(np.r_[dx, dy]).max()), 5.) * 1.1
+            cx, cy = m + w / 2, m + h / 2
+            sc = min(w, h) / (2 * r)
+            p.setPen(QtGui.QColor('#444'))
+            p.drawLine(QtCore.QPointF(cx, m), QtCore.QPointF(cx, m + h))
+            p.drawLine(QtCore.QPointF(m, cy), QtCore.QPointF(m + w, cy))
+            for good, col in ((True, '#81c784'), (False, '#e57373')):
+                p.setPen(QtGui.QColor(col))
+                p.setBrush(QtGui.QColor(col))
+                for x, y in zip(dx[ok == good], dy[ok == good]):
+                    p.drawEllipse(QtCore.QPointF(cx + x * sc, cy + y * sc), 2, 2)
+            p.setPen(QtGui.QColor('#ccc'))
+            p.drawText(m + 4, m - 8, _('Frame offset (pixels), ±%.0f px; red = rejected') % r)
+        p.end()
+
+
+class Worker(QtCore.QObject):
+    progress = QtCore.pyqtSignal(str, float)
+    log = QtCore.pyqtSignal(str)
+    stacked = QtCore.pyqtSignal(object, object, object, str)     # img, ref, info, outfile
+    finished = QtCore.pyqtSignal()
+
+    def __init__(self, jobs):
+        super().__init__()
+        self.jobs = jobs
+        self.job = (0, len(jobs))         # (current job 1.., number of jobs) for the status line
+        self.stacker = None
+        self.stop = False
+
+    def run(self):
+        for k, (path, params, outdir) in enumerate(self.jobs):
+            if self.stop:
+                break
+            self.job = (k + 1, len(self.jobs))
+            try:
+                self.log.emit('WarpStacker %s — %s' % (__version__, ' + '.join(path) if isinstance(path, list) else path))
+                self.stacker = Stacker(path, params, progress=self.progress.emit,
+                                       log=self.log.emit)
+                img = self.stacker.run()
+                out = output_name(path, params, outdir)
+                save_tiff16(out, img, self.stacker.video.bit_depth)
+                self.log.emit(_('Saved: %s') % out)
+                self.stacked.emit(img, self.stacker.reference, self.stacker.info, out)
+            except Cancelled:
+                self.log.emit(_('Cancelled.'))
+                break
+            except Exception as ex:
+                self.log.emit(_('ERROR: %s\n%s') % (ex, traceback.format_exc()))
+        self.finished.emit()
+
+    def cancel(self):
+        self.stop = True
+        if self.stacker is not None:
+            self.stacker.cancel()
+
+
+class MainWindow(QtWidgets.QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.title = 'WarpStacker %s' % __version__
+        self.setWindowTitle(self.title)
+        self.settings = QtCore.QSettings('WarpStacker', 'WarpStacker')
+        if not self.settings.allKeys():
+            # renamed from WarpStack: take over the old settings once
+            old_s = QtCore.QSettings('WarpStack', 'WarpStack')
+            for key in old_s.allKeys():
+                self.settings.setValue(key, old_s.value(key))
+        self.thread = None
+        self.worker = None
+
+        # --- left: files + parameters
+        self.files = QtWidgets.QListWidget()
+        self.files.setAcceptDrops(True)
+        self.files.currentRowChanged.connect(self.show_first_frame)
+        b_add = QtWidgets.QPushButton(_('Add videos…'))
+        b_add.clicked.connect(self.add_files)
+        b_del = QtWidgets.QPushButton(_('Remove'))
+        b_del.clicked.connect(self.remove_file)
+
+        self.mode = QtWidgets.QComboBox()
+        self.mode.addItems([_('Planet'), _('Moon / surface')])
+        self.bayer = QtWidgets.QComboBox()
+        self.bayer.addItems(['RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'])
+        self.debayer = QtWidgets.QComboBox()
+        self.debayer.addItems(['Bilinear', 'Edge aware', 'VNG'])
+        self.pct = QtWidgets.QDoubleSpinBox()
+        self.pct.setRange(1, 100)
+        self.pct.setDecimals(0)
+        self.pct.setSuffix(' %')
+        self.local = QtWidgets.QCheckBox(_('Select best frames per image region'))
+        self.tile = QtWidgets.QSpinBox()
+        self.tile.setRange(32, 1024)
+        self.tile.setSingleStep(32)
+        self.tile.setSuffix(' px')
+        self.norm = QtWidgets.QCheckBox(_('Normalise brightness'))
+        self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
+        self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
+        self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
+        self.derot = QtWidgets.QComboBox()
+        self.derot.addItems([_('Off'), 'Jupiter', 'Saturn', 'Mars'])
+        self.derot.setToolTip(_('Rotate the planet in every frame back to the time of the reference\n(time from file names / frame rate / SER time stamps)'))
+        self.axis = QtWidgets.QDoubleSpinBox()
+        self.axis.setRange(-91, 90)
+        self.axis.setDecimals(1)
+        self.axis.setSuffix(' °')
+        self.axis.setSpecialValueText(_('automatic'))
+        self.axis.setToolTip(_('Direction of the polar axis in the image (0° = horizontal, 90° = vertical).\nautomatic: from the direction of the belts.'))
+        self.dsign = QtWidgets.QComboBox()
+        self.dsign.addItems([_('automatic'), _('Clouds move to the right'), _('Clouds move to the left')])
+        self.dsign.setToolTip(_('In which direction do the cloud features move in the video (as\nWarpStacker shows the image)? automatic: comparison of early and\nlate frames. Rule of thumb without a mirror (no star diagonal):\nnorth up -> to the right, south up -> to the left.\nA star diagonal reverses this. Jupiter: the GRS lies in the south.'))
+        self.tilt = QtWidgets.QDoubleSpinBox()
+        self.tilt.setRange(-31, 30)
+        self.tilt.setDecimals(1)
+        self.tilt.setSuffix(' °')
+        self.tilt.setSpecialValueText(_('automatic'))
+        self.tilt.setToolTip(_('Tilt of the polar axis towards Earth (planetocentric latitude of Earth).\n> 0: the upper pole in the image is tilted towards us.\nautomatic: amount from the built-in ephemeris (date from the\nfile name), which pole faces us is tested while stacking.'))
+        self.combine = QtWidgets.QCheckBox(_('All videos as one recording (4 GB parts)'))
+        self.combine.setToolTip(_('The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).'))
+        self.two_pass = QtWidgets.QCheckBox(_('Two passes (reference from the warp stack)'))
+        self.two_pass.setToolTip(_('Pass 1 stacks against the reference from the best frames.\nPass 2 takes the warp corrected result as the new\nreference and stacks all frames again.'))
+        self.speed = QtWidgets.QComboBox()
+        self.speed.addItems([_('High (flow at half resolution)'), _('Fast (flow at quarter resolution)'),
+                             _('Off (shift only, for comparison)')])
+        self.overlap = QtWidgets.QSpinBox()
+        self.overlap.setRange(10, 100)
+        self.overlap.setSuffix(' %')
+        self.coverage = QtWidgets.QSpinBox()
+        self.coverage.setRange(10, 100)
+        self.coverage.setSuffix(' %')
+        self.procs = QtWidgets.QSpinBox()
+        self.procs.setRange(0, 64)
+        self.procs.setSpecialValueText(_('automatic'))
+        self.outdir = QtWidgets.QLineEdit()
+        self.outdir.setPlaceholderText(_('next to the video'))
+        b_out = QtWidgets.QPushButton('…')
+        b_out.setMaximumWidth(30)
+        b_out.clicked.connect(self.choose_outdir)
+        od = QtWidgets.QHBoxLayout()
+        od.addWidget(self.outdir)
+        od.addWidget(b_out)
+
+        form = QtWidgets.QFormLayout()
+        form.addRow(_('Mode'), self.mode)
+        form.addRow(_('Bayer pattern'), self.bayer)
+        form.addRow(_('Debayering'), self.debayer)
+        form.addRow(_('Best frames'), self.pct)
+        form.addRow(self.local)
+        form.addRow(_('Region size'), self.tile)
+        form.addRow(self.norm)
+        form.addRow(self.defects)
+        form.addRow(self.adc)
+        form.addRow(self.moons)
+        form.addRow(_('Derotation'), self.derot)
+        form.addRow(_('Polar axis'), self.axis)
+        form.addRow(_('Direction'), self.dsign)
+        form.addRow(_('Tilt towards Earth'), self.tilt)
+        form.addRow(self.combine)
+        form.addRow(self.two_pass)
+        form.addRow(_('Warp accuracy'), self.speed)
+        form.addRow(_('Minimum overlap'), self.overlap)
+        form.addRow(_('Crop edges below'), self.coverage)
+        form.addRow(_('Processes'), self.procs)
+        form.addRow(_('Output folder'), od)
+        box = QtWidgets.QGroupBox(_('Settings'))
+        box.setLayout(form)
+
+        self.b_start = QtWidgets.QPushButton(_('Stack'))
+        self.b_start.setStyleSheet('font-weight:bold; padding:6px')
+        self.b_start.clicked.connect(self.start)
+        self.b_stop = QtWidgets.QPushButton(_('Cancel'))
+        self.b_stop.setEnabled(False)
+        self.b_stop.clicked.connect(self.cancel)
+        self.stage = QtWidgets.QLabel(_('ready'))
+        self.bar = QtWidgets.QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+
+        left = QtWidgets.QVBoxLayout()
+        left.addWidget(QtWidgets.QLabel(_('Videos (drag & drop works too):')))
+        left.addWidget(self.files, 1)
+        fb = QtWidgets.QHBoxLayout()
+        fb.addWidget(b_add)
+        fb.addWidget(b_del)
+        left.addLayout(fb)
+        left.addWidget(box)
+        sb = QtWidgets.QHBoxLayout()
+        sb.addWidget(self.b_start)
+        sb.addWidget(self.b_stop)
+        left.addLayout(sb)
+        left.addWidget(self.stage)
+        left.addWidget(self.bar)
+        lw = QtWidgets.QWidget()
+        lw.setLayout(left)
+        lw.setMaximumWidth(460)
+
+        # --- right: previews + log
+        self.tabs = QtWidgets.QTabWidget()
+        self.v_frame = ImageView(_('Choose a video'))
+        self.v_ref = ImageView(_('The reference appears after stacking'))
+        self.v_result = ImageView(_('The result appears after stacking'))
+        self.p_rank = Plot('rank')
+        self.p_shift = Plot('shift')
+        self.tabs.addTab(self.v_frame, _('Frame'))
+        self.tabs.addTab(self.v_ref, _('Reference'))
+        self.tabs.addTab(self.v_result, _('Result'))
+        self.tabs.addTab(self.p_rank, _('Ranking'))
+        self.tabs.addTab(self.p_shift, _('Alignment'))
+        self.about = QtWidgets.QTextBrowser()
+        self.about.setOpenLinks(False)
+        self.about.anchorClicked.connect(self._open_about_link)
+        from . import about
+        self.about.setHtml(about.html(__version__))
+        self.tabs.addTab(self.about, '?')
+        self.logw = QtWidgets.QPlainTextEdit()
+        self.logw.setReadOnly(True)
+        self.logw.setMaximumBlockCount(5000)
+        split = QtWidgets.QSplitter(Qt.Orientation.Vertical if QT6 else Qt.Vertical)
+        split.addWidget(self.tabs)
+        split.addWidget(self.logw)
+        split.setSizes([600, 160])
+
+        main = QtWidgets.QSplitter(HORIZONTAL)
+        main.addWidget(lw)
+        main.addWidget(split)
+        main.setSizes([360, 900])
+        self.setCentralWidget(main)
+        self.resize(1300, 820)
+        self.setAcceptDrops(True)
+        self.load_settings()
+        self._build_menu()
+        for wdg in (self.derot, self.mode, self.bayer):
+            wdg.currentIndexChanged.connect(lambda *_: self._frame_overlay())
+        self.axis.valueChanged.connect(lambda *_: self._frame_overlay())
+        self.tilt.valueChanged.connect(lambda *_: self._frame_overlay())
+
+    # ---- settings
+    def load_settings(self):
+        s = self.settings
+        self.mode.setCurrentIndex(int(s.value('mode', 0)))
+        self.bayer.setCurrentText(s.value('bayer', 'RGGB'))
+        self.debayer.setCurrentText(s.value('debayer', 'Bilinear'))
+        self.pct.setValue(float(s.value('pct', 50)))
+        self.local.setChecked(s.value('local', 'false') in (True, 'true'))
+        self.tile.setValue(int(s.value('tile', 128)))
+        self.norm.setChecked(s.value('norm', 'true') in (True, 'true'))
+        self.overlap.setValue(int(s.value('overlap', 60)))
+        self.coverage.setValue(int(s.value('coverage', 70)))
+        self.procs.setValue(int(s.value('procs', 0)))
+        self.speed.setCurrentIndex(int(s.value('speed', 0)))
+        self.defects.setChecked(s.value('defects', 'true') in (True, 'true'))
+        self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
+        self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
+        self.moons.setChecked(s.value('moons', 'true') in (True, 'true'))
+        dr = s.value('derot', 'off')
+        self.derot.setCurrentIndex(('Jupiter', 'Saturn', 'Mars').index(dr) + 1
+                                   if dr in ('Jupiter', 'Saturn', 'Mars') else 0)
+        self.axis.setValue(float(s.value('axis', -91)))
+        self.dsign.setCurrentIndex(int(s.value('dsign', 0)))
+        self.tilt.setValue(float(s.value('tilt', -31)))
+        self.two_pass.setChecked(s.value('two_pass', 'false') in (True, 'true'))
+        self.outdir.setText(s.value('outdir', ''))
+
+    def save_settings(self):
+        s = self.settings
+        s.setValue('mode', self.mode.currentIndex())
+        s.setValue('bayer', self.bayer.currentText())
+        s.setValue('debayer', self.debayer.currentText())
+        s.setValue('pct', self.pct.value())
+        s.setValue('local', self.local.isChecked())
+        s.setValue('tile', self.tile.value())
+        s.setValue('norm', self.norm.isChecked())
+        s.setValue('overlap', self.overlap.value())
+        s.setValue('coverage', self.coverage.value())
+        s.setValue('procs', self.procs.value())
+        s.setValue('speed', self.speed.currentIndex())
+        s.setValue('defects', self.defects.isChecked())
+        s.setValue('combine', self.combine.isChecked())
+        s.setValue('adc', self.adc.isChecked())
+        s.setValue('moons', self.moons.isChecked())
+        s.setValue('derot', ('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()])
+        s.setValue('axis', self.axis.value())
+        s.setValue('dsign', self.dsign.currentIndex())
+        s.setValue('tilt', self.tilt.value())
+        s.setValue('two_pass', self.two_pass.isChecked())
+        s.setValue('outdir', self.outdir.text())
+
+    def params(self):
+        return Params(mode='planet' if self.mode.currentIndex() == 0 else 'surface',
+                      bayer=self.bayer.currentText(), debayer=self.debayer.currentText(),
+                      select_percent=self.pct.value(), local_selection=self.local.isChecked(),
+                      tile=self.tile.value(), normalize=self.norm.isChecked(),
+                      min_overlap=self.overlap.value() / 100.,
+                      min_coverage=self.coverage.value() / 100., processes=self.procs.value(),
+                      flow_scale=2 if self.speed.currentIndex() == 0 else 4,
+                      flow_preset='none' if self.speed.currentIndex() == 2 else 'medium',
+                      fix_defects=self.defects.isChecked(),
+                      two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
+                      track_moons=self.moons.isChecked(),
+                      derotate=('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()],
+                      derot_axis=None if self.axis.value() < -90 else self.axis.value(),
+                      derot_sign=(0, 1, -1)[self.dsign.currentIndex()],
+                      derot_tilt=None if self.tilt.value() < -30.5 else self.tilt.value())
+
+    # ---- files
+    SORT_MODES = [('name', 'Name (A–Z)'), ('date_new', 'Date (newest first)'),
+                  ('date_old', 'Date (oldest first)')]
+
+    def _open_about_link(self, url):
+        from . import about
+        u = url.toString()
+        if u == 'doc':
+            u = QtCore.QUrl.fromLocalFile(about.doc_pdf())
+        elif u == 'license':
+            u = QtCore.QUrl.fromLocalFile(about.LICENSE_DIR)
+        else:
+            u = QtCore.QUrl(u)
+        QtGui.QDesktopServices.openUrl(u)
+
+    def _build_menu(self):
+        # 'Settings' button left of the preview tabs (a menu bar was easy to overlook)
+        m = QtWidgets.QMenu(_('Settings'), self)
+        btn = QtWidgets.QToolButton()
+        btn.setText(_('⚙ Settings'))
+        btn.setMenu(m)
+        btn.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup if QT6
+                         else QtWidgets.QToolButton.InstantPopup)
+        btn.setStyleSheet('QToolButton { font-weight: bold; padding: 3px 8px; }')
+        self.tabs.setCornerWidget(btn, Qt.Corner.TopLeftCorner if QT6 else Qt.TopLeftCorner)
+        self.settings_button = btn
+        sm = m.addMenu(_('Sorting in the file dialog'))
+        grp = QtWidgets.QActionGroup(self) if not QT6 else QtGui.QActionGroup(self)
+        grp.setExclusive(True)
+        cur = self.settings.value('sort_mode', 'name')
+        self._sort_actions = {}
+        for key, text in self.SORT_MODES:
+            act = sm.addAction(_(text))
+            act.setCheckable(True)
+            act.setChecked(key == cur)
+            act.triggered.connect(lambda checked=False, k=key: self.settings.setValue('sort_mode', k))
+            grp.addAction(act)
+            self._sort_actions[key] = act
+        lm = m.addMenu('Language / Sprache / Idioma')
+        lgrp = QtWidgets.QActionGroup(self) if not QT6 else QtGui.QActionGroup(self)
+        lgrp.setExclusive(True)
+        for code, name in i18n.LANGUAGES.items():
+            act = lm.addAction(name)
+            act.setCheckable(True)
+            act.setChecked(code == i18n.LANG)
+            act.triggered.connect(lambda checked=False, c=code: self._set_language(c))
+            lgrp.addAction(act)
+
+    def _set_language(self, code):
+        self.settings.setValue('lang', code)
+        if code != i18n.LANG:
+            old = i18n.LANG
+            i18n.set_language(code)          # message in the new language
+            QtWidgets.QMessageBox.information(
+                self, 'WarpStacker', _('The language changes after a restart of WarpStacker.'))
+            i18n.set_language(old)
+
+    def _file_dialog(self, title, directory_mode=False):
+        """Qt's own dialog (the native GTK one also matched e.g. 'x.avi.txt' = ASIAir info files),
+        detail view, sorted as chosen under Einstellungen."""
+        F = QtWidgets.QFileDialog
+        dlg = F(self, title, self.settings.value('lastdir', ''))
+        dlg.setOption(F.Option.DontUseNativeDialog if QT6 else F.DontUseNativeDialog, True)
+        if directory_mode:
+            dlg.setFileMode(F.FileMode.Directory if QT6 else F.Directory)
+            dlg.setOption(F.Option.ShowDirsOnly if QT6 else F.ShowDirsOnly, True)
+        else:
+            dlg.setFileMode(F.FileMode.ExistingFiles if QT6 else F.ExistingFiles)
+            dlg.setNameFilter(VIDEO_FILTER)
+            # column "Type" shows the frame size of each video instead (read lazily, cached)
+            dlg.setProxyModel(_SizeProxy(dlg))
+        dlg.setViewMode(F.ViewMode.Detail if QT6 else F.Detail)
+        dlg.resize(1200, 650)
+        mode = self.settings.value('sort_mode', 'name')
+        asc = Qt.SortOrder.AscendingOrder if QT6 else Qt.AscendingOrder
+        desc = Qt.SortOrder.DescendingOrder if QT6 else Qt.DescendingOrder
+        col, order = {'name': (0, asc), 'date_new': (3, desc), 'date_old': (3, asc)}.get(mode, (0, asc))
+        for view in dlg.findChildren(QtWidgets.QTreeView):
+            view.setColumnWidth(0, 520)
+            view.setColumnWidth(3, 180)
+            view.setColumnWidth(1, 110)
+            view.setColumnWidth(2, 210)
+            view.setSortingEnabled(True)
+            view.sortByColumn(col, order)
+        ok = dlg.exec() if QT6 else dlg.exec_()
+        return dlg.selectedFiles() if ok else []
+
+    @staticmethod
+    def _video_info(path):
+        """(width, height, frames) from the file header only, None if unreadable."""
+        try:
+            r = _quick_header(path)
+            if r:
+                return tuple(int(x) for x in r)
+            v = open_video(path)
+            return int(v.width), int(v.height), int(v.number)
+        except Exception:
+            return None
+
+    def add_files(self):
+        self._add(self._file_dialog(_('Choose videos')))
+
+    def _paths(self):
+        return [self.files.item(k).data(USER_ROLE) for k in range(self.files.count())]
+
+    def _add(self, fs):
+        expanded = []
+        for f in fs:
+            if os.path.isdir(f):           # dropped folder: all videos in it
+                names = [os.path.join(f, n) for n in os.listdir(f)]
+                mode = self.settings.value('sort_mode', 'name')
+                if mode == 'name':
+                    names.sort()
+                else:
+                    names.sort(key=os.path.getmtime, reverse=(mode == 'date_new'))
+                expanded += names
+            else:
+                expanded.append(f)
+        skipped = [f for f in expanded if not f.lower().endswith(VIDEO_EXT)]
+        fs = [f for f in expanded if f.lower().endswith(VIDEO_EXT)]
+        if skipped:
+            self.log(_('Skipped (no AVI/SER): %s')
+                     % ', '.join(os.path.basename(f) for f in skipped[:10])
+                     + (' …' if len(skipped) > 10 else ''))
+        for f in fs:
+            if f and f not in self._paths():
+                try:
+                    gb = '%.2f GB' % (os.path.getsize(f) / 1e9)
+                except OSError:
+                    gb = '?'
+                vi = self._video_info(f)
+                size = _('%dx%d, %d frames, ') % vi[:3] if vi else _('not readable, ')
+                label = '%s   (%s%s)' % (os.path.basename(f), size, gb)
+                it = QtWidgets.QListWidgetItem(label)
+                it.setToolTip(f)
+                it.setData(USER_ROLE, f)
+                it.setData(USER_ROLE2, vi[:2] if vi else None)
+                self.files.addItem(it)
+                self.settings.setValue('lastdir', os.path.dirname(f))
+        if self.files.currentRow() < 0 and self.files.count():
+            self.files.setCurrentRow(0)
+        self._mark_sizes()
+
+    def _mark_sizes(self):
+        """Videos whose frame size differs from the first one in red (cannot be combined)."""
+        sizes = [self.files.item(k).data(USER_ROLE2) for k in range(self.files.count())]
+        ref = next((tuple(x) for x in sizes if x), None)
+        odd = []
+        for k, sz in enumerate(sizes):
+            it = self.files.item(k)
+            bad = bool(sz) and ref is not None and tuple(sz) != ref
+            it.setForeground(QtGui.QBrush(QtGui.QColor('#d03030') if bad else
+                                          self.files.palette().text().color()))
+            if bad:
+                odd.append(os.path.basename(it.data(USER_ROLE)))
+        if odd and odd != getattr(self, '_odd_logged', None):
+            self.log(_('Attention: frame size differs from the first video (%dx%d): %s - these videos cannot be stacked together.') % (ref + (', '.join(odd),)))
+        self._odd_logged = odd
+
+    def remove_file(self):
+        r = self.files.currentRow()
+        if r >= 0:
+            self.files.takeItem(r)
+            self._mark_sizes()
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        self._add([u.toLocalFile() for u in e.mimeData().urls()])
+
+    def choose_outdir(self):
+        d = self._file_dialog(_('Output folder'), directory_mode=True)
+        if d:
+            self.outdir.setText(d[0])
+
+    def show_first_frame(self, row):
+        if row < 0:
+            return
+        path = self.files.item(row).data(USER_ROLE)
+        try:
+            v = open_video(path)
+            raw = v.frame(0)
+            p = self.params()
+            from .engine import _debayer
+            img = _debayer(raw, p)
+            self.v_frame.set_image(img)
+            self._frame_overlay(raw, p)
+            self.tabs.setCurrentWidget(self.v_frame)
+            self.log(_('%s: %d frames, %dx%d') % (os.path.basename(path), v.number, v.width,
+                                                v.height))
+            from .video import sidecar_text
+            st_ = sidecar_text(path)
+            if st_:
+                self.log('--- %s ---\n%s' % st_)
+        except Exception as ex:
+            self.log(_('Cannot open video: %s') % ex)
+
+    def _frame_overlay(self, raw=None, p=None):
+        """With derotation: show the detected planet geometry on the first frame."""
+        p = p or self.params()
+        if p.derotate not in ('Jupiter', 'Saturn', 'Mars') or p.mode != 'planet':
+            if self.v_frame._pix is not None:
+                self.v_frame.set_geometry(None)
+            return
+        try:
+            if raw is None:
+                row = self.files.currentRow()
+                if row < 0:
+                    return
+                raw = open_video(self.files.item(row).data(USER_ROLE)).frame(0)
+            from .engine import _half_mono
+            from . import derotation
+            row = self.files.currentRow()
+            path = self.files.item(row).data(USER_ROLE) if row >= 0 else ''
+            if p.derot_tilt is None:
+                from .video import start_time_from_name
+                t_abs = start_time_from_name(path) or (os.path.getmtime(path) if path else
+                                                        time.time())
+                B = abs(derotation.sub_earth_latitude(p.derotate, t_abs))
+                tl = _('tilt %.1f° (ephemeris %s), which pole faces us: while stacking') \
+                    % (B, time.strftime('%Y-%m-%d', time.localtime(t_abs)))
+            else:
+                B = p.derot_tilt
+                tl = _('tilt %+.1f° (given, > 0 = upper pole towards us)') % B
+            gh = derotation.estimate(_half_mono(raw, p.bayer), p.derotate, p.derot_axis, B)
+            geom = gh.scaled(0.5)
+            self.v_frame.set_geometry(
+                geom, _('First frame: axis %.1f°%s, radius %.0f px\n%s')
+                % (geom.axis_deg, '' if p.derot_axis is None else _(' (given)'), geom.re, tl))
+        except Exception as ex:
+            self.log(_('Planet geometry in the first frame cannot be determined: %s') % ex)
+
+    # ---- run
+    def log(self, s):
+        self.logw.appendPlainText(s)
+
+    def start(self):
+        if not self.files.count():
+            self.add_files()
+            if not self.files.count():
+                return
+        self.save_settings()
+        p = self.params()
+        outdir = self.outdir.text().strip() or None
+        paths = self._paths()
+        if self.combine.isChecked() and len(paths) > 1:
+            jobs = [(sorted(paths), p, outdir)]
+        else:
+            jobs = [(f, p, outdir) for f in paths]
+        self.thread = QtCore.QThread()
+        self.worker = Worker(jobs)
+        self.worker.moveToThread(self.thread)
+        self.thread.started.connect(self.worker.run)
+        self.worker.progress.connect(self.on_progress)
+        self.worker.log.connect(self.log)
+        self.worker.stacked.connect(self.on_stacked)
+        self.worker.finished.connect(self.on_finished)
+        self.b_start.setEnabled(False)
+        self.b_stop.setEnabled(True)
+        self.t_start = time.time()
+        self.thread.start()
+
+    def cancel(self):
+        if self.worker:
+            self.worker.cancel()
+            self.stage.setText(_('cancelling…'))
+
+    def on_progress(self, stage, f):
+        k, n = self.worker.job if self.worker is not None else (1, 1)
+        self.stage.setText('%s  %d %%   (Stack %d/%d)' % (stage, int(f * 100), max(k, 1), max(n, 1)))
+        self.bar.setValue(int(f * 1000))
+
+    def on_stacked(self, img, ref, info, out):
+        self.v_result.set_image(img)
+        self.v_ref.set_image(ref)
+        if info.get('derot_geom') is not None:
+            gref = info['derot_geom'].scaled(2.)       # reference is at half resolution
+            d = info.get('derotation', {})
+            tl = d.get('tilt', 0.) or 0.
+            self.v_ref.set_geometry(gref, _('Derotation: axis %.1f°, %.1f min, clouds %s, tilt %.1f°%s')
+                                    % (gref.axis_deg, d.get('minutes', 0),
+                                       d.get('direction', '?'), abs(tl),
+                                       '' if not tl else
+                                       (_(' (upper pole towards us)') if tl > 0 else
+                                        _(' (lower pole towards us)'))))
+        label = (_('%d of %d frames') % (info['n_stack'], info['n_valid'])
+                 + (_(' (per region)') if self.local.isChecked() else ''))
+        okm = np.asarray(info['ok'])
+        qv = np.asarray(info['quality'])
+        k = max(len(qv) // 10, 1)
+        trend = 100. * (1. - np.median(qv[okm][-k:]) / (np.median(qv[okm][:k]) + 1e-12)) \
+            if okm.sum() > 20 else 0.
+        self.p_rank.set_data(quality=qv[okm], n_stack=info['n_stack'], label=label,
+                             index=np.nonzero(okm)[0], n_frames=len(qv), trend=trend)
+        self.p_shift.set_data(dx=info['dx'], dy=info['dy'], ok=info['ok'])
+        self.tabs.setCurrentWidget(self.v_result)
+        self.setWindowTitle('%s – %s' % (self.title, os.path.basename(out)))
+
+    def on_finished(self):
+        self.thread.quit()
+        self.thread.wait()
+        self.b_start.setEnabled(True)
+        self.b_stop.setEnabled(False)
+        self.stage.setText(_('done (%.0f s)') % (time.time() - self.t_start))
+        self.bar.setValue(1000)
+
+    def closeEvent(self, e):
+        self.save_settings()
+        if self.worker:
+            self.worker.cancel()
+        if self.thread is not None and self.thread.isRunning():
+            self.thread.quit()
+            self.thread.wait(5000)
+        super().closeEvent(e)
+
+
+def main():
+    app = QtWidgets.QApplication(sys.argv)
+    lang = QtCore.QSettings('WarpStacker', 'WarpStacker').value('lang', '')
+    if lang:
+        i18n.set_language(lang)
+    w = MainWindow()
+    w._add([a for a in sys.argv[1:] if os.path.isfile(a)])
+    w.show()
+    sys.exit(app.exec() if QT6 else app.exec_())
+
+
+if __name__ == '__main__':
+    main()

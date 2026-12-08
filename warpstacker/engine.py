@@ -1,0 +1,1401 @@
+# -*- coding: utf-8 -*-
+# WarpStacker - Copyright (C) 2026 Peter Müller, Corralejo, Las Palmas, España
+# SPDX-License-Identifier: GPL-3.0-or-later  (see licenses/)
+"""
+WarpStacker engine: lucky imaging stacker with a dense warp field (no alignment point boxes).
+
+Pipeline
+ 1. Analyse (parallel): every frame -> sharpness, brightness, small thumbnail, sharpness tile map.
+ 2. Global alignment (parallel): thumbnails are registered against the best frame with a
+    windowed, partially whitened phase correlation. This finds big jumps (wind) anywhere in the
+    field; frames with too little overlap or bad correlation are rejected.
+ 3. Frame selection: best X % globally, or (option) per image region.
+ 4. Reference: mean of the best frames, finely aligned (half resolution, mono).
+ 5. Stacking (parallel): each frame is debayered, de-warped with a dense DIS optical flow field
+    against the reference (subpixel, per pixel) and accumulated with per-pixel weights.
+    Pixels covered by fewer frames are normalised; the result is cropped to the well covered area.
+"""
+import math
+import mmap
+import multiprocessing as mp
+import os
+import time
+
+import cv2
+import numpy as np
+
+from .video import open_video, MultiVideo, frame_times
+from .i18n import _
+
+# OpenCV names its Bayer codes after the 2nd row / 2nd column of the pattern. For a sensor whose
+# top-left 2x2 block is R G / G B (RGGB) the correct BGR conversion is therefore "BayerBG2BGR".
+# (v0.1-0.6 used "BayerRG2BGR": red and blue were swapped, Jupiter's belts came out blue.)
+CV_BAYER = {'RGGB': 'BG', 'GRBG': 'GB', 'GBRG': 'GR', 'BGGR': 'RG'}
+BAYER_CODES = {k: getattr(cv2, 'COLOR_Bayer%s2BGR' % v) for k, v in CV_BAYER.items()}
+DEBAYER_SUFFIX = {'Bilinear': '', 'VNG': '_VNG', 'Edge aware': '_EA'}
+
+THUMB_SIZE = 320          # max side of the thumbnails used for the global alignment
+
+
+class _Track:
+    """Moon position (full res canvas px) as polynomial of the frame index."""
+
+    def __init__(self, px, py):
+        self.px, self.py = np.asarray(px), np.asarray(py)
+
+    def __call__(self, i):
+        return np.array([np.polyval(self.px, i), np.polyval(self.py, i)])
+
+
+def _glow_model(img, cx, cy, r_in, arc=16.):
+    """Smooth glow of the planet (and rings) around (cx, cy): median along circles over an arc
+    of `arc` px. A moon is much smaller than the arc and drops out, the glow (smooth along the
+    limb) stays. Used to find faint moons close to the planet."""
+    h, w = img.shape
+    rmax = int(math.hypot(max(cx, w - cx), max(cy, h - cy))) + 2
+    na = 1440
+    flags = cv2.WARP_POLAR_LINEAR + cv2.INTER_LINEAR
+    pol = cv2.warpPolar(img.astype(np.float32), (rmax, na), (cx, cy), rmax, flags)
+    bgp = pol.copy()
+    r = np.arange(rmax)
+    win = np.clip((np.round(arc / np.maximum(2 * np.pi * r / na, 1e-3)).astype(int)) | 1, 3, 151)
+    for wv in np.unique(win[r >= r_in]):
+        cols = np.nonzero((win == wv) & (r >= r_in))[0]
+        sub = pol[:, cols]
+        k = wv // 2
+        pad = np.concatenate([sub[-k:], sub, sub[:k]], 0)
+        sw = np.lib.stride_tricks.sliding_window_view(pad, wv, axis=0)
+        bgp[:, cols] = np.median(sw, axis=-1)
+    return cv2.warpPolar(bgp, (w, h), (cx, cy), rmax, flags + cv2.WARP_INVERSE_MAP)
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Params:
+    def __init__(self, **kw):
+        self.mode = 'surface'            # 'planet' or 'surface'
+        self.bayer = 'RGGB'              # 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'
+        self.debayer = 'Bilinear'
+        self.select_percent = 50.
+        self.local_selection = False     # select best frames per image region
+        self.tile = 128                  # region size (full res pixels) for local selection
+        self.normalize = True            # brightness normalisation
+        self.ref_frames = 0              # 0 = automatic
+        self.min_overlap = 0.6           # minimum overlap with the reference (fraction)
+        self.min_coverage = 0.7          # crop: keep pixels covered by this fraction of frames
+        self.flow_smooth = 3.0           # sigma (full res px) for smoothing the warp field
+        self.flow_patch = 16             # DIS patch size (full res px)
+        self.flow_scale = 2              # flow computed at 1/flow_scale resolution (2 or 4)
+        self.flow_preset = 'medium'      # DIS preset: 'fast' or 'medium'
+        self.processes = 0               # 0 = number of cores
+        self.object_margin = 24          # planet mode: margin around the object box
+        self.fix_defects = True          # detect and remove hot / cold sensor pixels
+        self.ref_first_video = True      # several videos: reference only from the first one
+        self.two_pass = False            # 2nd pass: reference = warp corrected stack of pass 1
+        self.dispersion = True           # correct atmospheric dispersion (R/B against G)
+        self.track_moons = True          # planet mode: follow moons moving through the field
+        self.derotate = 'off'            # 'off', 'Jupiter', 'Saturn', 'Mars' (planet mode)
+        self.derot_axis = None           # polar axis angle in degrees (None = automatic)
+        self.derot_sign = 0              # clouds move in the image: 0 automatic, +1 right, -1 left
+        self.derot_tilt = None           # tilt of the axis towards us in degrees, > 0 = upper
+                                         # pole visible (None = automatic: ephemeris + test)
+        for k, v in kw.items():
+            if not hasattr(self, k):
+                raise KeyError(k)
+            setattr(self, k, v)
+
+
+# ---------------------------------------------------------------------------------------------
+# Helpers (used in worker processes)
+# ---------------------------------------------------------------------------------------------
+_G = {}      # globals of the worker processes (inherited via fork)
+
+
+def _half_mono(raw, bayer):
+    """Mono image at half resolution (2x2 binning of the Bayer mosaic), float32."""
+    r = raw.astype(np.float32)
+    if r.ndim == 3:
+        r = r.mean(2)
+    h, w = r.shape
+    h -= h & 1
+    w -= w & 1
+    r = r[:h, :w]
+    return (r[0::2, 0::2] + r[0::2, 1::2] + r[1::2, 0::2] + r[1::2, 1::2]) * 0.25
+
+
+def _canon(m, i):
+    """Half res mono of frame i in the orientation of the first video (camera turned between
+    the videos, e.g. after a meridian flip): canon(p) = frame(C + R (p - C))."""
+    rot = _G.get('rot')
+    if rot is None or rot[i] == 0.:
+        return m
+    h, w = m.shape
+    c, s = math.cos(float(rot[i])), math.sin(float(rot[i]))
+    cx, cy = (w - 1) / 2., (h - 1) / 2.
+    M = np.float32([[c, -s, cx - c * cx + s * cy], [s, c, cy - s * cx - c * cy]])
+    return cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                          borderMode=cv2.BORDER_REPLICATE)
+
+
+def _debayer(raw, p):
+    if raw.ndim == 3 or p.bayer == 'Mono':
+        return raw.astype(np.float32)
+    suffix = DEBAYER_SUFFIX.get(p.debayer, '')
+    if suffix == '_VNG' and raw.dtype != np.uint8:
+        suffix = '_EA'                     # VNG only supports 8 bit in OpenCV
+    code = getattr(cv2, 'COLOR_Bayer%s2BGR%s' % (CV_BAYER[p.bayer], suffix))
+    return cv2.cvtColor(raw, code).astype(np.float32)
+
+
+def _tukey(shape, frac=0.15):
+    def w1(n):
+        w = np.ones(n, np.float32)
+        m = max(int(n * frac), 1)
+        r = 0.5 * (1 - np.cos(np.pi * np.arange(m) / m))
+        w[:m] = r
+        w[-m:] = r[::-1]
+        return w
+    return np.outer(w1(shape[0]), w1(shape[1])).astype(np.float32)
+
+
+def _shift_estimate(ref_f, img, win, whiten=0.6):
+    """Displacement d (dy, dx) with img(x + d) ~ ref(x). ref_f = conj FFT of the windowed ref."""
+    b = (img - img.mean()) * win
+    F = np.fft.rfft2(b) * ref_f
+    F /= np.abs(F) ** whiten + 1e-9
+    c = np.fft.irfft2(F, s=img.shape)
+    i = int(np.argmax(c))
+    py, px = divmod(i, c.shape[1])
+    h, w = c.shape
+
+    def sub(cm, c0, cp):
+        d = cm - 2 * c0 + cp
+        return 0. if d >= 0 else 0.5 * (cm - cp) / d
+    dy = py + sub(c[(py - 1) % h, px], c[py, px], c[(py + 1) % h, px])
+    dx = px + sub(c[py, (px - 1) % w], c[py, px], c[py, (px + 1) % w])
+    if dy > h / 2:
+        dy -= h
+    if dx > w / 2:
+        dx -= w
+    return dy, dx
+
+
+def _ref_fft(ref, win):
+    a = (ref - ref.mean()) * win
+    return np.conj(np.fft.rfft2(a))
+
+
+def _overlap_ncc(ref, img, dy, dx):
+    """Normalised cross correlation of ref(x) and img(x + d) on the overlap; overlap fraction."""
+    h, w = ref.shape
+    iy, ix = int(round(dy)), int(round(dx))
+    y0, y1 = max(0, -iy), min(h, h - iy)
+    x0, x1 = max(0, -ix), min(w, w - ix)
+    if y1 - y0 < 8 or x1 - x0 < 8:
+        return 0., 0.
+    a = ref[y0:y1, x0:x1]
+    b = img[y0 + iy:y1 + iy, x0 + ix:x1 + ix]
+    a = a - a.mean()
+    b = b - b.mean()
+    den = math.sqrt(float((a * a).sum()) * float((b * b).sum())) + 1e-9
+    return float((a * b).sum()) / den, (y1 - y0) * (x1 - x0) / float(h * w)
+
+
+def _sharpness_map(m):
+    """Brightness normalised Laplacian energy of a mono image (half res)."""
+    s = cv2.GaussianBlur(m, (0, 0), 1.0)
+    lap = cv2.Laplacian(s, cv2.CV_32F)
+    return lap * lap, s
+
+
+def _raw(i):
+    """Raw frame i with defect (hot / cold) pixels replaced."""
+    raw = _G['video'].frame(i)
+    d = _G.get('defects')
+    if d is not None:
+        ys, xs, ny, nx = d
+        raw = raw.copy()
+        raw[ys, xs] = np.median(raw[ny, nx], axis=1).astype(raw.dtype)
+    return raw
+
+
+def find_defects(video, frames, bayer, log=lambda s: None):
+    """Hot / cold pixels: pixels that deviate from their same-colour neighbours consistently in
+    the same direction in many frames spread over the video (the scene moves, defects do not).
+    Returns (ys, xs, neighbour_ys, neighbour_xs) or None."""
+    S = None
+    P = None
+    st = 1 if bayer == 'Mono' else 2
+    for i in frames:
+        r = video.frame(int(i))
+        if r.ndim == 3:
+            return None
+        r = r.astype(np.float32)
+        res = np.empty_like(r)
+        for oy in range(st):
+            for ox in range(st):
+                pl = np.ascontiguousarray(r[oy::st, ox::st])
+                res[oy::st, ox::st] = pl - cv2.medianBlur(pl, 3)
+        if S is None:
+            S = res
+            P = (res > 0).astype(np.float32)
+        else:
+            S += res
+            P += res > 0
+    n = len(frames)
+    S /= n
+    P /= n
+    mad = float(np.median(np.abs(S - np.median(S)))) * 1.4826
+    full = float(np.iinfo(video.dtype).max) if np.issubdtype(video.dtype, np.integer) else 255.
+    thr = 8 * mad + 0.012 * full
+    d = (np.abs(S) > thr) & ((P > 0.85) | (P < 0.15))
+    ys, xs = np.nonzero(d)
+    if len(ys) == 0:
+        return None
+    if len(ys) > 0.002 * S.size:
+        # implausibly many: rather keep the strongest only
+        k = int(0.002 * S.size)
+        o = np.argsort(-np.abs(S[ys, xs]))[:k]
+        ys, xs = ys[o], xs[o]
+    h, w = S.shape
+    off = [(-st, -st), (-st, 0), (-st, st), (0, -st), (0, st), (st, -st), (st, 0), (st, st)]
+    ny = np.stack([ys + a for a, b in off], 1)
+    nx = np.stack([xs + b for a, b in off], 1)
+    # stay inside the image on the same colour
+    ny = np.where(ny < 0, ny + 2 * st, ny)
+    ny = np.where(ny >= h, ny - 2 * st, ny)
+    nx = np.where(nx < 0, nx + 2 * st, nx)
+    nx = np.where(nx >= w, nx - 2 * st, nx)
+    hot = int((S[ys, xs] > 0).sum())
+    log(_('Sensor defects: %d pixels corrected (%d hot, %d cold)') % (len(ys), hot, len(ys) - hot))
+    return ys, xs, ny, nx
+
+
+def _init_worker():
+    cv2.setNumThreads(1)
+
+
+# ---- stage 1: analysis ----------------------------------------------------------------------
+def _analyse(i):
+    v, p, tsz = _G['video'], _G['p'], _G['thumb_size']
+    m = _canon(_half_mono(_raw(i), p.bayer), i)
+    e, s = _sharpness_map(m)
+    h, w = m.shape
+    mean = float(m.mean())
+    if p.mode == 'planet':
+        thr = 0.25 * float(s.max())
+        mask = s > thr
+        if mask.sum() < 50:
+            q = 0.
+        else:
+            # erode a little so the limb itself does not dominate
+            mask = cv2.erode(mask.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+            b = float(s[mask].mean()) if mask.any() else 1.
+            q = float(e[mask].mean()) / (b * b + 1e-6) if mask.any() else 0.
+    else:
+        by, bx = h // 20, w // 20
+        b = float(s[by:h - by, bx:bx + w - 2 * bx].mean())
+        q = float(e[by:h - by, bx:w - bx].mean()) / (b * b + 1e-6)
+    # tile map (tile in full res px -> half res T/2)
+    t2 = max(p.tile // 2, 4)
+    # grid covers the whole frame (last row / column padded by reflection)
+    gh, gw = -(-h // t2), -(-w // t2)
+    if gh and gw:
+        ep = cv2.copyMakeBorder(e, 0, gh * t2 - h, 0, gw * t2 - w, cv2.BORDER_REFLECT)
+        sp = cv2.copyMakeBorder(s, 0, gh * t2 - h, 0, gw * t2 - w, cv2.BORDER_REFLECT)
+        eb = cv2.resize(ep, (gw, gh), interpolation=cv2.INTER_AREA)
+        sb = cv2.resize(sp, (gw, gh), interpolation=cv2.INTER_AREA)
+        qmap = (eb / (sb * sb + 1e-2 * float(s.max()) ** 2 + 1e-6)).astype(np.float32)
+    else:
+        qmap = np.zeros((1, 1), np.float32)
+    thumb = cv2.resize(m, tsz, interpolation=cv2.INTER_AREA)
+    return i, q, mean, thumb.astype(np.float16), qmap
+
+
+# ---- stage 2: global alignment of the thumbnails --------------------------------------------
+def _planet_only(t):
+    """Planet mode: keep only the planet (largest bright blob, softly masked) so that bright
+    moons, which move relative to the planet, do not pull the alignment."""
+    med = float(np.median(t))
+    b = t - med
+    m = (b > 0.1 * float(b.max())).astype(np.uint8)
+    n, lab, st, _u = cv2.connectedComponentsWithStats(m)
+    if n <= 1:
+        return t
+    m = (lab == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
+    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))).astype(np.float32)
+    return med + b * cv2.GaussianBlur(m, (0, 0), 1.5)
+
+
+def _align_thumb(i):
+    ref, ref_f, win = _G['tref'], _G['tref_f'], _G['twin']
+    t = cv2.GaussianBlur(_G['thumbs'][i].astype(np.float32), (0, 0), 1.0)
+    dy, dx = _shift_estimate(ref_f, _planet_only(t) if _G['p'].mode == 'planet' else t, win)
+    ncc, ov = _overlap_ncc(ref, t, dy, dx)
+    # brightness gain on the overlap
+    h, w = ref.shape
+    iy, ix = int(round(dy)), int(round(dx))
+    y0, y1 = max(0, -iy), min(h, h - iy)
+    x0, x1 = max(0, -ix), min(w, w - ix)
+    if y1 > y0 and x1 > x0:
+        gain = float(ref[y0:y1, x0:x1].mean()) / (float(t[y0 + iy:y1 + iy, x0 + ix:x1 + ix].mean())
+                                                  + 1e-6)
+    else:
+        gain = 1.
+    return i, dy, dx, ncc, ov, gain
+
+
+# ---- stage 4: fine alignment of reference frames (half res) ---------------------------------
+def _shift_image(img, dy, dx, shape):
+    """out(x) = img(x + d), invalid pixels 0, plus validity mask."""
+    M = np.float32([[1, 0, dx], [0, 1, dy]])
+    flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+    out = cv2.warpAffine(img, M, (shape[1], shape[0]), flags=flags,
+                         borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    valid = cv2.warpAffine(np.ones(img.shape[:2], np.float32), M, (shape[1], shape[0]),
+                           flags=flags, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    return out, valid
+
+
+def _derot_half(img, valid, i, weighted=True):
+    """Rotate the planet in a half res canvas image back to the reference time.
+    weighted='split': unweighted image and valid plus the visibility weight map separately."""
+    dr = _G.get('derot')
+    if dr is None:
+        return (img, valid, 1.) if weighted == 'split' else (img, valid)
+    geom, deltas = dr
+    delta = float(deltas[i])
+    if delta == 0.:
+        return (img, valid, 1.) if weighted == 'split' else (img, valid)
+    h, w = img.shape
+    if weighted and _G.get('derot_vis', True):
+        ox, oy, wt = geom.scaled(2.).offsets((h, w), delta, weights=True)
+    else:                       # direction test: pure geometry, no visibility weights
+        ox, oy = geom.scaled(2.).offsets((h, w), delta)
+        wt = 1.
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    mx, my = xx + ox, yy + oy
+    # parts not visible (or only at a grazing angle) in this frame get no weight. The image is
+    # weighted too: callers average with sum(img) / sum(valid) (an unweighted image here made
+    # the reference too bright near the limb by 1/weight -> bright ring, flow pushed the limb out)
+    out = cv2.remap(img, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    val = cv2.remap(valid, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+    if weighted == 'split':
+        return out, val, wt
+    return out * wt, val * wt
+
+
+def _ref_frame(i):
+    """Half-res mono of frame i in canvas coordinates, finely aligned to the coarse ref."""
+    v, p = _G['video'], _G['p']
+    d = _G['shifts'][i]            # full res (dy, dx) incl. canvas offset
+    m = _canon(_half_mono(_raw(i), p.bayer), i) * _G['gains'][i]
+    shape = _G['half_shape']
+    out, valid = _shift_image(m, d[0] / 2, d[1] / 2, shape)
+    cref = _G.get('coarse_ref')
+    if cref is not None:
+        # refine on the central part (valid area)
+        win = _G['hwin']
+        a = cv2.GaussianBlur(out, (0, 0), 1.5)
+        fy, fx = _shift_estimate(_G['coarse_ref_f'], a * (valid > 0.99) + cref * (valid <= 0.99),
+                                 win)
+        if abs(fy) < 8 and abs(fx) < 8:
+            out, valid = _shift_image(m, d[0] / 2 + fy, d[1] / 2 + fx, shape)
+            out, valid = _derot_half(out, valid, i)
+            return i, out, valid, (2 * fy, 2 * fx)
+    out, valid = _derot_half(out, valid, i)
+    return i, out, valid, (0., 0.)
+
+
+# ---- moons: mean images of time segments ----------------------------------------------------
+def _segment_mean(indices):
+    p = _G['p']
+    shape = _G['half_shape']
+    acc = np.zeros(shape, np.float32)
+    wa = np.zeros(shape, np.float32)
+    for i in indices:
+        d = _G['shifts'][i]
+        m = _canon(_half_mono(_raw(i), p.bayer), i) * _G['gains'][i]
+        out, valid = _shift_image(m, d[0] / 2, d[1] / 2, shape)
+        out, valid = _derot_half(out, valid, i)
+        acc += out
+        wa += valid
+    tt = _G.get('times')
+    tm = float(np.mean(tt[np.asarray(indices)])) if tt is not None else float(np.mean(indices))
+    return acc / np.maximum(wa, 1e-3), tm, wa / max(len(indices), 1)
+
+
+# ---- stage 5: stacking ----------------------------------------------------------------------
+def _to8(img, lo, hi):
+    """8 bit image for the flow. Square root tone curve (equalises shot noise, keeps texture in
+    dark and bright parts) with plenty of headroom: no clipping of bright spots, otherwise the
+    flow is undefined there (flat 255 plateau) and the warp produces grain on bright peaks."""
+    x = np.maximum(img - lo, 0.) * (1. / (hi - lo))
+    return np.clip(np.sqrt(x) * 255., 0, 255).astype(np.uint8)
+
+
+def _stack_worker(slot, indices, counter, cancel):
+    try:
+        cv2.setNumThreads(1)
+        v, p = _G['video'], _G['p']
+        acc = _G['acc'][slot]
+        wacc = _G['wacc'][slot]
+        cnt = _G['cnt'][slot] if _G.get('cnt') is not None else None
+        H, W = _G['canvas_shape']
+        hh, hw = _G['half_shape']
+        ref8 = _G['ref8']                          # at flow resolution
+        lo, hi = _G['ref_range']
+        by0, by1, bx0, bx1 = _G['flow_box']        # box (flow resolution) for the flow
+        fs = _G['flow_scale']                      # full res px per flow px
+        sub = fs // 2                              # half res -> flow res
+        fh, fw = ref8.shape
+        dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST if p.flow_preset == 'fast'
+                                        else cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+        dis.setPatchSize(max(p.flow_patch // fs, 4))
+        dis.setPatchStride(max(p.flow_patch // (4 * fs), 1))
+        dis.setVariationalRefinementAlpha(20.)
+        ref8b = np.ascontiguousarray(ref8[by0:by1, bx0:bx1])
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        fx = np.zeros((fh, fw), np.float32)
+        fy = np.zeros((fh, fw), np.float32)
+        mapx = np.empty((H, W), np.float32)
+        mapy = np.empty((H, W), np.float32)
+        fxf = np.empty((H, W), np.float32)
+        fyf = np.empty((H, W), np.float32)
+        colf = None
+        warped = None
+        wgrid = _G.get('wgrid')
+        sm = p.flow_smooth / fs
+        for i in indices:
+            if cancel.is_set():
+                return
+            dy, dx = _G['shifts'][i]
+            gain = float(_G['gains'][i])
+            raw = _raw(i)
+            m = _canon(_half_mono(raw, p.bayer), i)
+            m *= gain
+            # frame in canvas coordinates (flow resolution)
+            mh, valid_h = _shift_image(m, dy / 2, dx / 2, (hh, hw))
+            mh, valid_h, wt_h = _derot_half(mh, valid_h, i, weighted='split')
+            if sub > 1:
+                mh = cv2.resize(mh, (fw, fh), interpolation=cv2.INTER_AREA)
+                valid_h = cv2.resize(valid_h, (fw, fh), interpolation=cv2.INTER_AREA)
+                if not np.isscalar(wt_h):
+                    wt_h = cv2.resize(wt_h, (fw, fh), interpolation=cv2.INTER_AREA)
+            m8 = _to8(cv2.GaussianBlur(mh, (0, 0), 0.6), lo, hi)
+            m8 = np.where(valid_h > 0.99, m8, ref8)       # outside the frame: no flow
+            if not np.isscalar(wt_h):
+                # derotation: parts hidden / grazing in this frame are blended smoothly into the
+                # reference (no flow there). A hard switch made false edges at the limb -> ring.
+                b = cv2.GaussianBlur(np.clip(3. * wt_h, 0., 1.).astype(np.float32), (0, 0), 1.5)
+                m8 = (b * m8 + (1. - b) * ref8 + 0.5).astype(np.uint8)
+            if p.flow_preset != 'none':        # 'none': global shift only (for comparisons)
+                fl = dis.calc(ref8b, np.ascontiguousarray(m8[by0:by1, bx0:bx1]), None)
+                fx[by0:by1, bx0:bx1] = cv2.GaussianBlur(fl[..., 0], (0, 0), sm)
+                fy[by0:by1, bx0:bx1] = cv2.GaussianBlur(fl[..., 1], (0, 0), sm)
+            # ref(x) ~ frame_canvas(x + f)  ->  full res: x + d + fs * f
+            cv2.resize(fx, (W, H), dst=fxf, interpolation=cv2.INTER_LINEAR)
+            cv2.resize(fy, (W, H), dst=fyf, interpolation=cv2.INTER_LINEAR)
+            cv2.scaleAdd(fxf, float(fs), xx, dst=mapx)
+            cv2.scaleAdd(fyf, float(fs), yy, dst=mapy)
+            dr = _G.get('derot')
+            if dr is not None and float(dr[1][i]) != 0.:
+                # derotation offset evaluated at the flow target: x -> y = x + f -> y + D(y)
+                ox, oy, wt = dr[0].offsets((H, W), float(dr[1][i]), weights=True)
+                ddx = cv2.remap(ox, mapx, mapy, cv2.INTER_LINEAR)
+                ddy = cv2.remap(oy, mapx, mapy, cv2.INTER_LINEAR)
+                vis = cv2.remap(wt, mapx, mapy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                mapx += ddx
+                mapy += ddy
+            else:
+                vis = None
+            mapx += dx
+            mapy += dy
+            for (mx0, my0, R, tr, t_ref) in _G.get('moons') or ():
+                # moon at canvas position (mx0, my0) at reference time; in frame i it is
+                # displaced by tr(t_i) - tr(t_ref): sample there instead of following the flow
+                ddx, ddy = tr(_G['times'][i]) - tr(t_ref)
+                y0, y1 = max(int(my0 - R - 4), 0), min(int(my0 + R + 5), H)
+                x0, x1 = max(int(mx0 - R - 4), 0), min(int(mx0 + R + 5), W)
+                if y1 <= y0 or x1 <= x0:
+                    continue
+                gy, gx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+                r = np.hypot(gx - mx0, gy - my0)
+                w = np.clip((R + 4 - r) / 4., 0, 1)
+                mapx[y0:y1, x0:x1] = gx + dx + (1 - w) * fs * fxf[y0:y1, x0:x1] + w * ddx
+                mapy[y0:y1, x0:x1] = gy + dy + (1 - w) * fs * fyf[y0:y1, x0:x1] + w * ddy
+            rot = _G.get('rot')
+            if rot is not None and rot[i] != 0.:
+                # camera turned against the first video: canvas -> frame includes the rotation
+                c_, s_ = math.cos(float(rot[i])), math.sin(float(rot[i]))
+                cxf, cyf = (raw.shape[1] - 1) / 2., (raw.shape[0] - 1) / 2.
+                tx = mapx - cxf
+                ty = mapy - cyf
+                mapx = (cxf + c_ * tx - s_ * ty).astype(np.float32)
+                mapy = (cyf + s_ * tx + c_ * ty).astype(np.float32)
+            if raw.ndim == 3 or p.bayer == 'Mono':
+                col = raw
+            else:
+                suffix = DEBAYER_SUFFIX.get(p.debayer, '')
+                if suffix == '_VNG' and raw.dtype != np.uint8:
+                    suffix = '_EA'
+                col = cv2.cvtColor(raw, getattr(cv2, 'COLOR_Bayer%s2BGR%s' % (CV_BAYER[p.bayer], suffix)))
+            if colf is None:
+                colf = np.empty(col.shape, np.float32)
+                warped = np.empty((H, W) + col.shape[2:], np.float32)
+            np.copyto(colf, col, casting='unsafe')
+            cv2.remap(colf, mapx, mapy, cv2.INTER_CUBIC, dst=warped,
+                      borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+            # valid where the cubic kernel is completely inside the frame
+            fh_, fw_ = raw.shape[:2]
+            valid = cv2.inRange(mapx, 1., fw_ - 2.001)
+            cv2.bitwise_and(valid, cv2.inRange(mapy, 1., fh_ - 2.001), dst=valid)
+            if gain != 1.:
+                warped *= gain
+            if wgrid is None and vis is None:
+                cv2.accumulate(warped, acc, mask=valid)
+                cv2.add(wacc, 1., dst=wacc, mask=valid)
+            elif wgrid is None:
+                # derotation: visibility weight (hidden / grazing parts of the planet excluded)
+                wl = np.ascontiguousarray(vis * (valid > 0))
+                if cnt is not None:
+                    cnt += valid > 0
+                if warped.ndim == 3:
+                    cv2.accumulateProduct(warped, cv2.merge([wl, wl, wl]), acc)
+                else:
+                    cv2.accumulateProduct(warped, wl, acc)
+                wacc += wl
+            else:
+                gh_, gw_ = wgrid[i].shape
+                tile = p.tile
+                # tile centres at (k + 0.5) * tile, same geometry as the analysis grid
+                wl = cv2.resize(wgrid[i], (gw_ * tile, gh_ * tile),
+                                interpolation=cv2.INTER_LINEAR)[:H, :W]
+                if wl.shape != (H, W):
+                    wl = cv2.copyMakeBorder(wl, 0, H - wl.shape[0], 0, W - wl.shape[1],
+                                            cv2.BORDER_REPLICATE)
+                wl = np.ascontiguousarray(wl)
+                wl[valid == 0] = 0
+                if vis is not None:
+                    wl *= vis
+                cnt += valid > 0
+                if warped.ndim == 3:
+                    cv2.accumulateProduct(warped, cv2.merge([wl, wl, wl]), acc)
+                else:
+                    cv2.accumulateProduct(warped, wl, acc)
+                wacc += wl
+            with counter.get_lock():
+                counter.value += 1
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        with counter.get_lock():
+            counter.value = -10 ** 9
+
+
+def _shared(shape, dtype=np.float32):
+    n = int(np.prod(shape)) * np.dtype(dtype).itemsize
+    buf = mmap.mmap(-1, max(n, 1))
+    return np.frombuffer(buf, dtype=dtype, count=int(np.prod(shape))).reshape(shape)
+
+
+# ---------------------------------------------------------------------------------------------
+# Main driver
+# ---------------------------------------------------------------------------------------------
+class Stacker:
+    """Usage: s = Stacker(path, params, progress=callback); result = s.run()
+    progress(stage_text, fraction 0..1). Call s.cancel() from another thread to stop."""
+
+    def __init__(self, path, params=None, progress=None, log=None):
+        self.path = path
+        self.p = params or Params()
+        self.progress = progress or (lambda t, f: None)
+        self.log = log or (lambda s: None)
+        self._cancel = mp.get_context('fork').Event()
+        if isinstance(path, (list, tuple)):
+            self.video = MultiVideo(path) if len(path) > 1 else open_video(path[0])
+            self.path = path[0]
+        else:
+            self.video = open_video(path)
+        self.info = {}
+
+    def cancel(self):
+        self._cancel.set()
+
+    def _check(self):
+        if self._cancel.is_set():
+            raise Cancelled()
+
+    def _nproc(self):
+        return self.p.processes or os.cpu_count() or 1
+
+    def _pool_map(self, func, items, stage, chunks=8):
+        ctx = mp.get_context('fork')
+        out = []
+        n = len(items)
+        with ctx.Pool(self._nproc(), initializer=_init_worker) as pool:
+            for k, r in enumerate(pool.imap_unordered(func, items, chunksize=chunks)):
+                out.append(r)
+                if k % 16 == 0:
+                    self.progress(stage, (k + 1) / n)
+                    if self._cancel.is_set():
+                        pool.terminate()
+                        raise Cancelled()
+        self.progress(stage, 1.)
+        return out
+
+    def run(self):
+        t0 = time.time()
+        p, v = self.p, self.video
+        cv2.setNumThreads(1)
+        N, H, W = v.number, v.height, v.width
+        if p.bayer != 'Mono' and (H & 1 or W & 1):
+            H -= H & 1
+            W -= W & 1
+        hh, hw = H // 2, W // 2
+        s = THUMB_SIZE / max(hw, hh)
+        s = min(s, 1.)
+        tw, th = max(int(round(hw * s)), 16), max(int(round(hh * s)), 16)
+        tsc_x, tsc_y = W / tw, H / th            # thumb px -> full res px
+        fmt = getattr(v, 'format', None) or getattr(getattr(v, 'parts', [None])[0], 'format', '')
+        self.log(_('%s: %d frames, %dx%d%s') % (os.path.basename(self.path), N, W, H,
+                                            (' (' + fmt + ')') if fmt else ''))
+        from .video import read_sidecar, sidecar_text
+        for vp in (v.parts if isinstance(v, MultiVideo) else [v]):
+            st_ = sidecar_text(getattr(vp, 'path', self.path))
+            if st_:
+                self.log('--- %s ---\n%s' % st_)
+        sc = read_sidecar(self.path)
+        if sc and sc.get('bayer') and p.bayer != 'Mono' and sc['bayer'] != p.bayer:
+            self.log(_('Note: according to %s the Bayer pattern is %s, set is %s')
+                     % (sc['file'], sc['bayer'], p.bayer))
+        _G.clear()
+        _G.update(video=v, p=p, thumb_size=(tw, th))
+
+        # 0. hot / cold pixels
+        if p.fix_defects:
+            t = time.time()
+            self.progress(_('Sensor defects'), 0.)
+            fr = np.unique(np.linspace(0, N - 1, min(N, 60)).astype(int))
+            _G['defects'] = find_defects(v, fr, p.bayer, self.log)
+            if _G['defects'] is None:
+                self.log(_('Sensor defects: none found'))
+            self.info['defects'] = 0 if _G['defects'] is None else len(_G['defects'][0])
+            self.progress(_('Sensor defects'), 1.)
+        self._check()
+
+        # camera turned between the videos (meridian flip, camera taken off and put back)?
+        _G['rot'] = None
+        if isinstance(v, MultiVideo) and p.mode == 'planet' and len(v.parts) > 1:
+            try:
+                self._part_rotation(v)
+            except Exception as ex:
+                self.log(_('Rotation between the videos: cannot be determined (%s)') % ex)
+                _G['rot'] = None
+        self._check()
+
+        # 1. analysis
+        t = time.time()
+        res = self._pool_map(_analyse, list(range(N)), _('Analysis'))
+        res.sort(key=lambda r: r[0])
+        q = np.array([r[1] for r in res])
+        bright = np.array([r[2] for r in res])
+        thumbs = [r[3] for r in res]
+        qmaps = np.array([r[4] for r in res])
+        del res
+        self.log(_('Analysis: %.1f s') % (time.time() - t))
+        self._check()
+
+        # 2. global alignment against the best frame
+        t = time.time()
+        # frames allowed for the reference (several videos: only the first one, rotation)
+        ref_lo, ref_hi = 0, N
+        ref_note = ''
+        if isinstance(v, MultiVideo):
+            self.log(_('%d videos combined: %s frames') % (len(v.parts),
+                                                       ' + '.join(str(c) for c in v.counts)))
+            derot = p.mode == 'planet' and p.derotate in ('Jupiter', 'Saturn', 'Mars')
+            if p.ref_first_video and not derot:
+                ref_hi = v.counts[0]
+                ref_note = _(' (first video only)')
+            elif p.ref_first_video:
+                # derotation: reference (and reference time) from the video with the best frames.
+                # The limb where the clouds disappear (appear) is seen at the reference time only
+                # in the frames before (after) it; with the reference in a poor video that strip
+                # comes from poor frames: soft there, sharp beside it = double ring after
+                # sharpening. One video only: the first reference is not smeared by rotation.
+                st = v.starts
+                score = []
+                for k in range(len(v.parts)):
+                    qk = np.sort(q[st[k]:st[k + 1]])[::-1]
+                    score.append(float(np.mean(qk[:max(1, len(qk) // 5)])) if len(qk) else -1.)
+                # long recordings: the reference time must not lie near one end. The rotation
+                # to the far end would push one limb strip far behind the limb (only seen,
+                # foreshortened, in the videos near the reference) -> smeared limb side.
+                # Allowed: the rotation from the reference to either end stays within 3/4 of
+                # the total rotation, or within 6 deg (short recordings: best video as before)
+                try:
+                    from .derotation import omega_deg_per_s
+                    ft, _u = frame_times(v)
+                    mids = np.array([float(np.mean(ft[st[k]:st[k + 1]])) for k in range(len(v.parts))])
+                    ta, tb = float(ft[0]), float(ft[-1])
+                    lim = max(0.75 * (tb - ta), 6. / omega_deg_per_s(p.derotate))
+                    far = np.maximum(mids - ta, tb - mids)
+                    ok = far <= lim + 1e-6
+                    if ok.any() and not ok.all():
+                        self.log(_('Derotation: long recording (%.0f min) - reference only from the middle videos (%s)') % ((tb - ta) / 60., ', '.join(
+                                     str(k + 1) for k in np.nonzero(ok)[0])))
+                        score = [sc if o else -1. for sc, o in zip(score, ok)]
+                except Exception:
+                    pass
+                kb = int(np.argmax(score))
+                ref_lo, ref_hi = int(st[kb]), int(st[kb + 1])
+                ref_note = _(' (video %d, best image quality)') % (kb + 1)
+                self.log(_('Derotation: reference from video %d of %d (best image quality: %s)')
+                         % (kb + 1, len(v.parts), ' / '.join('%.3g' % x if x >= 0 else '-' for x in score)))
+        order = np.argsort(-q)
+        order = order[(order >= ref_lo) & (order < ref_hi)]
+        best = int(order[0])
+        tref = cv2.GaussianBlur(thumbs[best].astype(np.float32), (0, 0), 1.0)
+        twin = _tukey(tref.shape)
+        _G.update(thumbs=thumbs, tref=tref, twin=twin,
+                  tref_f=_ref_fft(_planet_only(tref) if p.mode == 'planet' else tref, twin))
+        al = self._pool_map(_align_thumb, list(range(N)), _('Global alignment'), chunks=32)
+        al.sort(key=lambda r: r[0])
+        dy = np.array([r[1] for r in al]) * tsc_y
+        dx = np.array([r[2] for r in al]) * tsc_x
+        ncc = np.array([r[3] for r in al])
+        ov = np.array([r[4] for r in al])
+        gains = np.array([r[5] for r in al]) if p.normalize else np.ones(N)
+        gains = np.clip(gains, 0.3, 3.)
+        med = np.median(ncc)
+        mad = np.median(np.abs(ncc - med)) + 1e-3
+        ok = (ov >= p.min_overlap) & (ncc >= min(med - 6 * mad, 0.9 * med)) & (q > 0)
+        self.log(_('Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected')
+                 % (time.time() - t, float(np.hypot(dy, dx).max()), int((~ok).sum()), N))
+        del _G['thumbs']
+        self._check()
+
+        # 3. selection
+        cand = np.nonzero(ok)[0]
+        nsel = max(1, int(round(len(cand) * p.select_percent / 100.)))
+        cand_sorted = cand[np.argsort(-q[cand])]
+        if not p.local_selection:
+            selected = np.sort(cand_sorted[:nsel])
+        else:
+            selected = cand          # weights decide per region
+        # canvas: frame size, centred on the median position of the selected frames
+        cy = float(np.median(dy[cand_sorted[:nsel]]))
+        cx = float(np.median(dx[cand_sorted[:nsel]]))
+        if p.mode == 'planet':
+            # planet in the middle of the canvas: with the median position the planet could lie
+            # partly outside the canvas when it drifts a lot between videos (cut off)
+            try:
+                mb = _canon(_half_mono(_raw(best), p.bayer), best).astype(np.float32)
+                mb = cv2.GaussianBlur(mb, (0, 0), 2.)
+                mb -= float(np.median(mb))
+                ys_, xs_ = np.nonzero(mb > 0.3 * float(mb.max()))
+                if len(ys_):
+                    Hf, Wf = 2 * mb.shape[0], 2 * mb.shape[1]
+                    py = 2. * (ys_.min() + ys_.max()) / 2. + float(dy[best])
+                    px = 2. * (xs_.min() + xs_.max()) / 2. + float(dx[best])
+                    cy, cx = py - Hf / 2., px - Wf / 2.
+            except Exception:
+                pass
+        oy, ox = int(round(cy)), int(round(cx))
+        # d_i maps canvas -> frame: frame_i(x + d_i) ~ ref(x); with canvas = ref shifted by o:
+        # canvas(x) = ref(x + o)  ->  frame_i(x + o + d_i)
+        shifts = np.stack([dy + oy, dx + ox], 1)
+        self.info.update(n_frames=N, n_valid=len(cand), n_stack=nsel, best=best,
+                         quality=q, ok=ok, dy=dy, dx=dx, ncc=ncc)
+
+        # local selection weights per region (tile grid in canvas coordinates)
+        wgrid = None
+        if p.local_selection:
+            t = time.time()
+            t2 = max(p.tile // 2, 4)
+            gh, gw = qmaps.shape[1:]
+            Q = np.full((N, gh, gw), np.nan, np.float32)
+            for i in cand:
+                M = np.float32([[1, 0, shifts[i, 1] / p.tile], [0, 1, shifts[i, 0] / p.tile]])
+                flags = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+                qs = cv2.warpAffine(qmaps[i], M, (gw, gh), flags=flags,
+                                    borderMode=cv2.BORDER_CONSTANT, borderValue=-1)
+                qs[qs < 0] = np.nan
+                Q[i] = qs
+            with np.errstate(all='ignore'):
+                thr = np.nanpercentile(Q[cand], 100 - p.select_percent, axis=0)
+                Wt = (Q >= thr[None]).astype(np.float32)
+            Wt[~ok] = 0
+            used = np.nonzero(Wt.reshape(N, -1).max(1) > 0)[0]
+            selected = used
+            wgrid = {int(i): cv2.GaussianBlur(Wt[i], (0, 0), 0.7) for i in used}
+            self.log(_('Local selection: %d regions, %d frames involved (%.1f s)')
+                     % (gh * gw, len(used), time.time() - t))
+        self.info['selected'] = selected
+        self._check()
+
+        # 4. reference: mean of the best frames (half res mono), fine aligned
+        t = time.time()
+        ref_cand = cand_sorted[(cand_sorted >= ref_lo) & (cand_sorted < ref_hi)]
+        nref = p.ref_frames or int(np.clip(len(ref_cand) * 0.05, 5, 30))
+        ref_idx = list(ref_cand[:nref])
+        _G.update(shifts=shifts, gains=gains, half_shape=(hh, hw))
+        _G.pop('coarse_ref', None)
+        rr = self._pool_map(_ref_frame, ref_idx, _('Reference'), chunks=1)
+        acc = sum(r[1] for r in rr)
+        wa = sum(r[2] for r in rr)
+        coarse = acc / np.maximum(wa, 1e-3)
+        hwin = _tukey((hh, hw), 0.2)
+        cb = cv2.GaussianBlur(coarse, (0, 0), 1.5)
+        _G.update(coarse_ref=cb, coarse_ref_f=_ref_fft(cb, hwin), hwin=hwin)
+        rr = self._pool_map(_ref_frame, ref_idx, _('Reference'), chunks=1)
+        acc = sum(r[1] for r in rr)
+        wa = sum(r[2] for r in rr)
+        ref = acc / np.maximum(wa, 1e-3)
+        ref[wa < 0.5] = ref[wa >= 0.5].mean() if (wa >= 0.5).any() else 0
+        self.reference = ref
+        self.log(_('Reference from %d frames%s: %.1f s')
+                 % (nref, ref_note, time.time() - t))
+        self._check()
+
+        # recording time of every frame (derotation, moons)
+        times, how = frame_times(v)
+        _G['times'] = times
+        self.times_info = how
+        # derotation (planet mode)
+        _G['derot'] = None
+        if p.mode == 'planet' and p.derotate in ('Jupiter', 'Saturn', 'Mars'):
+            r2 = self._setup_derotation(ref, selected, ref_idx, hh, hw)
+            if r2 is not None:
+                ref = r2
+            self.reference = ref
+        self._check()
+
+        # moons (planet mode)
+        _G['moons'] = None
+        if p.mode == 'planet' and p.track_moons and len(selected) >= 30:
+            try:
+                _G['moons'] = self._find_moons(ref, selected, ref_idx, hh, hw)
+            except Exception as ex:          # never let this break the stack
+                self.log(_('Moons: search failed (%s), no tracking') % ex)
+        self._check()
+
+        # 5. stacking (optionally twice: 2nd pass against the warp corrected stack of pass 1)
+        passes = 2 if p.two_pass else 1
+        for k in range(passes):
+            if k == 1:
+                full = acc / np.maximum(wacc, 1e-6)[..., None] if acc.ndim == 3 else \
+                    acc / np.maximum(wacc, 1e-6)
+                mono = full.mean(2) if full.ndim == 3 else full
+                ref = cv2.resize(mono[:hh * 2, :hw * 2], (hw, hh), interpolation=cv2.INTER_AREA)
+                cov = cv2.resize((wacc > 0).astype(np.float32)[:hh * 2, :hw * 2], (hw, hh),
+                                 interpolation=cv2.INTER_AREA)
+                ref[cov < 0.99] = ref[cov >= 0.99].mean() if (cov >= 0.99).any() else 0
+                self.reference = ref
+                self.log(_('Pass 2: new reference from the warp corrected stack'))
+            stage = _('Stacking') if passes == 1 else _('Stacking %d/2') % (k + 1)
+            acc, wacc = self._stack(ref, selected, wgrid, H, W, hh, hw, stage)
+        img = acc / np.maximum(wacc, 1e-6)[..., None] if acc.ndim == 3 else \
+            acc / np.maximum(wacc, 1e-6)
+        keep = None
+        if p.mode == 'planet':
+            # never cut into the planet: its box (+ margin) is kept even where fewer frames
+            # cover it (planet near the frame edge in some videos)
+            mb = cv2.GaussianBlur(img.mean(2) if img.ndim == 3 else img, (0, 0), 2.)
+            mb = mb - float(np.median(mb))
+            ys, xs = np.nonzero(mb > 0.05 * float(mb.max()))
+            if len(ys):
+                m = 12
+                keep = (max(int(ys.min()) - m, 0), min(int(ys.max()) + m + 1, img.shape[0]),
+                        max(int(xs.min()) - m, 0), min(int(xs.max()) + m + 1, img.shape[1]))
+        crop = self._crop(self.count, p.min_coverage, keep)
+        y0, y1, x0, x1 = crop
+        if keep is not None and self.count[keep[0]:keep[1], keep[2]:keep[3]].min() < \
+                p.min_coverage * float(np.percentile(self.count, 90)):
+            self.log(_('Note: parts of the planet are only contained in some of the frames (planet near the frame edge in some videos) - more noise there.'))
+        img = img[y0:y1, x0:x1]
+        if p.dispersion and img.ndim == 3:
+            from . import dispersion
+            box = None
+            if p.mode == 'planet':
+                mb = cv2.GaussianBlur(img.mean(2), (0, 0), 2.)
+                ys, xs = np.nonzero(mb > 0.05 * float(mb.max()))
+                if len(ys):
+                    m = 16
+                    box = (max(int(ys.min()) - m, 0), min(int(ys.max()) + m, img.shape[0]),
+                           max(int(xs.min()) - m, 0), min(int(xs.max()) + m, img.shape[1]))
+            img, sr, sb = dispersion.correct(img, box)
+            self.info.update(dispersion_red=sr, dispersion_blue=sb)
+            self.log(_('Dispersion corrected: red %+.2f/%+.2f px, blue %+.2f/%+.2f px (y/x)')
+                     % (-sr[0], -sr[1], -sb[0], -sb[1]))
+        self.coverage = wacc
+        self.info.update(crop=crop, time=time.time() - t0, n_used=len(selected))
+        self.log(_('Total: %.1f s') % (time.time() - t0))
+        _G.clear()
+        return img
+
+    def _part_rotation(self, v):
+        """Orientation of every video relative to the first one: direction of the belts
+        (structure tensor) in a mean of frames centred on the planet, plus a 180 degree test
+        (the hemispheres differ). Sets _G['rot'] (radians per frame, canvas -> frame)."""
+        from . import derotation
+        p = self.p
+
+        def part_mean(k):
+            n0, n1 = int(v.starts[k]), int(v.starts[k + 1])
+            idx = np.unique(np.linspace(n0, n1 - 1, min(n1 - n0, 24)).astype(int))
+            acc = None
+            for i in idx:
+                m = _half_mono(_raw(int(i)), p.bayer)
+                b = cv2.GaussianBlur(m, (0, 0), 2.)
+                b = b - float(np.median(b))
+                ys, xs = np.nonzero(b > 0.3 * float(b.max()))
+                h, w = m.shape
+                M = np.float32([[1, 0, (w - 1) / 2. - xs.mean()], [0, 1, (h - 1) / 2. - ys.mean()]])
+                c = cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_LINEAR,
+                                   borderMode=cv2.BORDER_REPLICATE)
+                acc = c if acc is None else acc + c
+            return acc / len(idx)
+
+        def rotate(m, th):
+            h, w = m.shape
+            c, s = math.cos(th), math.sin(th)
+            cx, cy = (w - 1) / 2., (h - 1) / 2.
+            M = np.float32([[c, -s, cx - c * cx + s * cy], [s, c, cy - s * cx - c * cy]])
+            return cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                  borderMode=cv2.BORDER_REPLICATE)
+
+        def hp(m):
+            return m - cv2.GaussianBlur(m, (0, 0), 6.)
+
+        planet = p.derotate if p.derotate in derotation.PLANETS else 'Jupiter'
+        m0 = part_mean(0)
+        a0 = derotation.band_axis(m0, derotation.estimate(m0, planet, None).axis_deg)
+        b0 = cv2.GaussianBlur(m0, (0, 0), 2.)
+        b0 = b0 - float(np.median(b0))
+        disk = cv2.erode((b0 > 0.3 * float(b0.max())).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        h0 = hp(m0)
+        angles = [0.]
+        for k in range(1, len(v.parts)):
+            mk = part_mean(k)
+            ak = derotation.band_axis(mk, derotation.estimate(mk, planet, None).axis_deg)
+            d = (ak - a0 + 90.) % 180. - 90.
+            cand = {}
+            for th in (d, d + 180.):
+                r = rotate(mk, math.radians(th))
+                cand[th] = float(np.corrcoef(hp(r)[disk], h0[disk])[0, 1])
+            th = max(cand, key=cand.get)
+            th = (th + 180.) % 360. - 180.
+            if abs(th) < 0.3:
+                th = 0.
+            angles.append(th)
+            self.log(_('Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f against %.3f at +180°)')
+                     % (k + 1, ak, a0, th, _(' (upside down)') if abs(th) > 90 else '',
+                        max(cand.values()), min(cand.values())))
+        if any(angles):
+            rot = np.zeros(v.number, np.float32)
+            for k, th in enumerate(angles):
+                rot[int(v.starts[k]):int(v.starts[k + 1])] = math.radians(th)
+            _G['rot'] = rot
+            self.info['part_rotation'] = angles
+
+    def _setup_derotation(self, ref, selected, ref_idx, hh, hw):
+        from . import derotation
+        from .video import start_time_from_name
+        p = self.p
+        t = time.time()
+        times, how = _G['times'], self.times_info
+        t_ref = float(np.median(times[np.asarray(ref_idx)]))
+        self.log(_('Derotation: reference time %.1f min after start (recording %.1f min)')
+                 % ((t_ref - times.min()) / 60., (times.max() - times.min()) / 60.))
+        span = float(times.max() - times.min())
+        w = math.radians(derotation.omega_deg_per_s(p.derotate))
+        # tilt of the axis towards the Earth (sub-Earth latitude) from the recording date
+        if p.derot_tilt is None:
+            from .video import read_sidecar
+            sc = read_sidecar(self.path)
+            t_abs, src = (sc['start'], _('date from %s') % sc['file']) if sc and 'start' in sc \
+                else (start_time_from_name(self.path), _('date from file name'))
+            if t_abs is None:
+                try:
+                    t_abs, src = os.path.getmtime(self.path), _('file date')
+                except OSError:
+                    t_abs, src = time.time(), _('today')
+            B = derotation.sub_earth_latitude(p.derotate, t_abs)
+            tilts = (abs(B), -abs(B)) if abs(B) >= 0.5 else (0.,)
+            self.log(_('Derotation: tilt of the axis towards Earth %.1f° (ephemeris, %s %s)')
+                     % (abs(B), src, time.strftime('%Y-%m-%d', time.localtime(t_abs))))
+        else:
+            tilts = (float(p.derot_tilt),)
+            self.log(_('Derotation: tilt of the axis towards Earth %+.1f° (given)') % p.derot_tilt)
+        geom_h = derotation.estimate(ref, p.derotate, p.derot_axis, tilts[0])
+        geom = geom_h.scaled(0.5)                       # full res canvas coordinates
+        self.log(_('Derotation %s: recording time %.1f min (time from %s), rotation %.1f°, axis %.1f°%s, radius %.0f px')
+                 % (p.derotate, span / 60., how, math.degrees(w * span), geom.axis_deg,
+                    '' if p.derot_axis is None else _(' (given)'), geom.re))
+        if math.degrees(w * span) < 0.2:
+            self.log(_('Derotation: rotation too small, not needed'))
+            return None
+        # direction of rotation (depends on the optics: mirror images, camera angle) and which
+        # pole is tilted towards us: test the combinations on the earliest and latest frames
+        sel_t = np.asarray(selected)[np.argsort(times[np.asarray(selected)])]
+        k = max(len(sel_t) // 6, 5)
+        early, late = list(sel_t[:k]), list(sel_t[-k:])
+        # sign convention for the user: direction in which the clouds move in the image
+        # (+1 = to the right, -1 = to the left; with a horizontal axis: down / up)
+        ev = geom.e
+        horiz = abs(ev[0]) >= abs(ev[1])
+        img_s = (1. if ev[0] > 0 else -1.) if horiz else (1. if ev[1] > 0 else -1.)
+
+        def dir_word(sg):
+            s_ = sg * img_s
+            return (_('to the right') if s_ > 0 else _('to the left')) if horiz else \
+                (_('downwards') if s_ > 0 else _('upwards'))
+        signs = (1., -1.) if not p.derot_sign else ((1. if p.derot_sign > 0 else -1.) * img_s,)
+        if len(tilts) * len(signs) == 1:
+            sign, tilt = signs[0], tilts[0]
+            scores = None
+        else:
+            scores = {}
+            _G['derot_vis'] = False
+            g2 = geom.scaled(2.)
+            yy, xx = np.mgrid[0:hh, 0:hw]
+            u = ((xx - g2.cx) * g2.e[0] + (yy - g2.cy) * g2.e[1]) / g2.re
+            v = ((xx - g2.cx) * g2.a[0] + (yy - g2.cy) * g2.a[1]) / g2.ra
+            inner = u * u + v * v < 0.7
+            for tl in tilts:
+                gt = derotation.estimate(ref, p.derotate, p.derot_axis, tl).scaled(0.5)
+                for sg in signs:
+                    _G['derot'] = (gt, sg * w * (times - t_ref))
+                    res = self._pool_map(_segment_mean, [early, late], _('Derotation'), chunks=1)
+                    a, b = res[0][0], res[1][0]
+                    ha = a - cv2.GaussianBlur(a, (0, 0), 4.)
+                    hb = b - cv2.GaussianBlur(b, (0, 0), 4.)
+                    scores[(sg, tl)] = float(np.corrcoef(ha[inner], hb[inner])[0, 1])
+            _G['derot_vis'] = True
+            sign, tilt = max(scores, key=scores.get)
+            self.log(_('Derotation: match early/late: ') + ', '.join(
+                _('clouds %s%s %.4f') % (dir_word(sg),
+                                        '' if len(tilts) == 1 else
+                                        _(' / upper pole %s') % (_('towards us') if tl > 0 else _('away')), sc)
+                for (sg, tl), sc in sorted(scores.items(), key=lambda kv: -kv[1])))
+        if p.derot_sign:
+            self.log(_('Derotation: clouds move %s in the image (given)') % dir_word(sign))
+        else:
+            self.log(_('Derotation: clouds move %s in the image (automatic)') % dir_word(sign))
+            alt = [sc for (sg, tl), sc in scores.items() if sg != sign] if scores else []
+            if alt and scores[(sign, tilt)] - max(alt) < 0.003:
+                rot = math.degrees(w * span)
+                self.log(_('Derotation: direction of rotation uncertain (difference %.4f). With %.1f° rotation a wrong direction makes at most about %.1f px; otherwise set it under "Direction".')
+                         % (scores[(sign, tilt)] - max(alt), rot,
+                            2 * math.radians(rot / 2) * geom.re))
+        if tilt:
+            self.log(_('Derotation: %s pole in the image is tilted %.1f° towards us')
+                     % (_('upper') if tilt > 0 else _('lower'), abs(tilt)))
+        geom = derotation.estimate(ref, p.derotate, p.derot_axis, tilt).scaled(0.5)
+        _G['derot'] = (geom, sign * w * (times - t_ref))
+        self.info['derot_geom'] = geom          # full res canvas coordinates
+        self.info['derotation'] = dict(axis=geom.axis_deg, re=geom.re, sign=sign,
+                                       direction=dir_word(sign),
+                                       minutes=span / 60., tilt=tilt)
+        # reference again, now derotated
+        _G.pop('coarse_ref', None)
+        rr = self._pool_map(_ref_frame, list(ref_idx), _('Reference'), chunks=1)
+        acc = sum(r[1] for r in rr)
+        wa = sum(r[2] for r in rr)
+        ref = acc / np.maximum(wa, 1e-3)
+        ref[wa < 0.5] = ref[wa >= 0.5].mean() if (wa >= 0.5).any() else 0
+        self.log(_('Derotation prepared: %.1f s') % (time.time() - t))
+        return ref
+
+    def _find_moons(self, ref, selected, ref_idx, hh, hw):
+        """Moons = point-like sources outside the planet. Their track (position over time) is
+        measured in mean images of time segments (noise down by sqrt(frames per segment)) and
+        fitted with a straight line (quadratic for long recordings)."""
+        t = time.time()
+        sel = np.sort(np.asarray(selected))
+        K = int(np.clip(len(sel) // 40, 3, 12))
+        segs = [list(a) for a in np.array_split(sel, K)]
+        res = self._pool_map(_segment_mean, segs, _('Searching moons'), chunks=1)
+        res.sort(key=lambda r: r[1])
+        shifts = _G['shifts']
+        seg_shift = np.array([shifts[sg].mean(0) for sg in segs])      # (dy, dx) per segment
+        # planet mask (half res)
+        rb = cv2.GaussianBlur(ref, (0, 0), 2.)
+        rb = rb - float(np.median(rb))
+        planet = (rb > 0.2 * float(rb.max())).astype(np.uint8)     # ~ limb, without the glow
+        # keep only the largest blob (the planet incl. rings), moons are separate
+        n, lab, st, _u = cv2.connectedComponentsWithStats(planet)
+        if n > 1:
+            planet = (lab == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
+        pys, pxs = np.nonzero(planet)
+        p_cx, p_cy = float(pxs.mean()) * 2, float(pys.mean()) * 2              # full res
+        p_r = float(np.sqrt(planet.sum() / np.pi)) * 2                          # full res
+        planet_full = cv2.resize(planet, (planet.shape[1] * 2, planet.shape[0] * 2),
+                                 interpolation=cv2.INTER_NEAREST)
+        dist_planet = cv2.distanceTransform((planet_full == 0).astype(np.uint8), cv2.DIST_L2, 5)
+        planet = cv2.dilate(planet, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        out = planet == 0
+        hh_, ww_ = planet.shape
+        border = np.zeros_like(out)
+        border[12:hh_ - 12, 12:ww_ - 12] = True
+        # only where every segment is fully covered (at the coverage edge the mean of few,
+        # differently shifted frames is noisy and gives false 'moons')
+        cov = np.min(np.stack([r[2] for r in res]), axis=0)
+        border &= cv2.erode((cov > 0.97).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        def highpass(img):
+            # blob detector: the weaker principal curvature of the smoothed image (Hessian).
+            # A moon is curved downwards in every direction, the limb or the ring glow only
+            # across; a faint moon on the steep glow next to the limb is found as well.
+            s = cv2.GaussianBlur(img.astype(np.float32), (0, 0), 1.5)
+            ixx = cv2.Sobel(s, cv2.CV_32F, 2, 0, ksize=3)
+            iyy = cv2.Sobel(s, cv2.CV_32F, 0, 2, ksize=3)
+            ixy = cv2.Sobel(s, cv2.CV_32F, 1, 1, ksize=3)
+            lmax = 0.5 * (ixx + iyy + np.sqrt((ixx - iyy) ** 2 + 4 * ixy * ixy))
+            return -lmax
+
+        def noise_map(hp):
+            # local noise (robust), so that faint moons near bright rings are judged fairly
+            v_ = hp[out & border]
+            g = 1.4826 * float(np.median(np.abs(v_ - np.median(v_)))) + 1e-6
+            a = np.minimum(np.abs(hp), 3 * g) * (out & border)
+            w = cv2.GaussianBlur((out & border).astype(np.float32), (0, 0), 12) + 1e-6
+            return np.maximum(1.25 * cv2.GaussianBlur(a, (0, 0), 12) / w, 0.5 * g)
+
+        times = _G['times']
+        span = float(times[sel].max() - times[sel].min()) + 1e-6
+        # 1. candidates on the mean of all segments (noise lower by sqrt(K) than per segment)
+        total = sum(r[0] for r in res) / len(res)
+        glow = _glow_model(total, p_cx / 2, p_cy / 2, 0.8 * p_r / 2)
+        hs = highpass(total - glow)
+        ns = noise_map(hs)
+        m = ((hs > 5 * ns) & out & border).astype(np.uint8)
+        n, lab, st, cen = cv2.connectedComponentsWithStats(m)
+        cands = []
+        for j in range(1, n):
+            if st[j, 4] < 2:
+                continue
+            ys, xs = np.nonzero(lab == j)
+            k = int(np.argmax(hs[ys, xs]))
+            cands.append((float(xs[k]), float(ys[k]), float(hs[ys[k], xs[k]] / ns[ys[k], xs[k]]),
+                          int(st[j, 4])))
+        if not cands:
+            self.log(_('Moons: none found'))
+            return None
+        # 2. follow every candidate through the segments (search window = plausible motion)
+        seg_hp = [highpass(r[0] - glow) for r in res]
+        seg_ns = [noise_map(h) for h in seg_hp]
+        rs = int(math.ceil(3 + 1.5 * (p_r / 2) * span / 3600.))      # half res px
+        moons = []
+        n_static = 0
+        t_ref = float(np.median(times[np.asarray(ref_idx)]))
+        for cx0, cy0, snr0, area0 in sorted(cands, key=lambda c: -c[2]):
+            pts = []
+            for k, (img, tm, _c) in enumerate(res):
+                h_, n_ = seg_hp[k], seg_ns[k]
+                y0, y1 = max(int(cy0) - rs, 0), min(int(cy0) + rs + 1, hh_)
+                x0, x1 = max(int(cx0) - rs, 0), min(int(cx0) + rs + 1, ww_)
+                win = h_[y0:y1, x0:x1] * out[y0:y1, x0:x1]
+                yy_, xx_ = np.unravel_index(int(np.argmax(win)), win.shape)
+                py_, px_ = y0 + yy_, x0 + xx_
+                pk = float(h_[py_, px_] / n_[py_, px_])
+                if pk < 2.5:
+                    continue
+                # sub-pixel position: Gaussian weighted centroid, re-centred iteratively
+                # (a fixed box centroid is pulled to the pixel grid and shortens the track)
+                a0, a1 = max(py_ - 4, 0), min(py_ + 5, hh_)
+                b0, b1 = max(px_ - 4, 0), min(px_ + 5, ww_)
+                gy, gx = np.mgrid[a0:a1, b0:b1].astype(np.float64)
+                sub = h_[a0:a1, b0:b1].astype(np.float64)
+                ex, ey = float(px_), float(py_)
+                for _u in range(8):
+                    wv = np.maximum(sub, 0) * np.exp(-((gx - ex) ** 2 + (gy - ey) ** 2) / (2 * 1.5 ** 2))
+                    sw = wv.sum() + 1e-12
+                    nx, ny = float((gx * wv).sum() / sw), float((gy * wv).sum() / sw)
+                    nx = min(max(nx, px_ - 2.), px_ + 2.)
+                    ny = min(max(ny, py_ - 2.), py_ + 2.)
+                    done_ = abs(nx - ex) + abs(ny - ey) < 1e-3
+                    ex, ey = nx, ny
+                    if done_:
+                        break
+                pts.append((k, tm, ex, ey, pk, area0))
+            pts = np.array(pts) if pts else np.zeros((0, 6))
+            if len(pts) < max(3, int(0.6 * K + 0.5)):
+                continue
+            tt, xx, yy = pts[:, 1], pts[:, 2] * 2, pts[:, 3] * 2      # full res
+            # fixed in sensor coordinates (hot pixel, dust)? then it is no moon
+            ks = pts[:, 0].astype(int)
+            sx, sy = xx + seg_shift[ks, 1], yy + seg_shift[ks, 0]
+            if (np.ptp(sx) ** 2 + np.ptp(sy) ** 2) < 1.0 and (np.ptp(xx) ** 2 + np.ptp(yy) ** 2) > 2.:
+                continue
+            # straight line; curvature only for long recordings (> 20 min) with enough points
+            deg = 2 if (len(pts) >= 6 and span > 1200.) else 1
+            px = np.polyfit(tt, xx, deg)
+            py = np.polyfit(tt, yy, deg)
+            resid = np.hypot(np.polyval(px, tt) - xx, np.polyval(py, tt) - yy)
+            keep = resid < max(1.5, 3 * np.median(resid))
+            if keep.sum() >= 3 and keep.sum() < len(pts):
+                px = np.polyfit(tt[keep], xx[keep], min(deg, int(keep.sum()) - 2))
+                py = np.polyfit(tt[keep], yy[keep], min(deg, int(keep.sum()) - 2))
+            # uncertainty of the movement over the run (from the scatter of the positions)
+            tk, xk, yk = tt[keep], xx[keep], yy[keep]
+            nfree = max(int(keep.sum()) - 2, 1)
+            sres = math.sqrt(float(((np.polyval(px, tk) - xk) ** 2 + (np.polyval(py, tk) - yk) ** 2)
+                                   .sum()) / (2 * nfree))
+            s_move = sres * span / math.sqrt(float(((tk - tk.mean()) ** 2).sum()) + 1e-9)
+            # skip duplicates
+            x_ref, y_ref = float(np.polyval(px, t_ref)), float(np.polyval(py, t_ref))
+            if any(np.hypot(x_ref - m[0], y_ref - m[1]) < 6 for m in moons):
+                continue
+            # radius of the corrected disk: from the blob size, but a moon is small compared
+            # to the planet (Galilean moons < 4 % of Jupiter's radius, plus seeing)
+            R = float(max(6., 2. * np.sqrt(np.median(pts[:, 5]) / np.pi) * 2 + 4))
+            R = min(R, max(8., 0.12 * p_r + 6.))
+            t0_, t1_ = float(times[sel].min()), float(times[sel].max())
+            move = np.hypot(np.polyval(px, t1_) - np.polyval(px, t0_),
+                            np.polyval(py, t1_) - np.polyval(py, t0_))
+            snr = float(np.median(pts[:, 4])) / np.sqrt(len(sel) / K)
+            if move < max(0.3, 3. * s_move):
+                if s_move < 0.5:
+                    n_static += 1
+                    self.log(_('Moon at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed') % (x_ref, y_ref, move, s_move))
+                continue                    # does not move (measurably): nothing to correct
+            # plausible speed: moons move at most ~1 planet radius per hour relative to the planet
+            if move > 1.5 * p_r * (t1_ - t0_) / 3600. + 1. + 3. * s_move:
+                self.log(_('Moons: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)')
+                         % (x_ref, y_ref, move))
+                continue
+            # the corrected disk must not reach the planet (it would copy planet pixels)
+            iy = int(np.clip(round(y_ref), 0, dist_planet.shape[0] - 1))
+            ix = int(np.clip(round(x_ref), 0, dist_planet.shape[1] - 1))
+            gap = float(dist_planet[iy, ix]) - 2.
+            if gap < 6.:
+                self.log(_('Moons: object at x=%.0f y=%.0f too close to the planet, not tracked')
+                         % (x_ref, y_ref))
+                continue
+            R = min(R, gap - 4. - move)
+            if R < 4.:
+                continue
+            moons.append((x_ref, y_ref, R, _Track(px, py), t_ref, move, snr))
+        for m in moons:
+            self.log(_('Moon at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f')
+                     % (m[0], m[1], m[5], m[6]))
+        if not moons:
+            self.log(_('Moons: none to track') if n_static else _('Moons: none found'))
+            return None
+        self.log(_('Moons: %d found and tracked (%.1f s)') % (len(moons), time.time() - t))
+        self.info['moons'] = [(m[0], m[1], m[5], m[6]) for m in moons]
+        return [m[:5] for m in moons]
+
+    def _stack(self, ref, selected, wgrid, H, W, hh, hw, stage):
+        p, v = self.p, self.video
+        t = time.time()
+        lo = float(np.percentile(ref, 0.05))
+        hi = lo + (float(ref.max()) - lo) * 1.6        # headroom for sharper / brighter frames
+        if p.mode == 'planet':
+            lo = 0.
+        fs = max(2, int(p.flow_scale))
+        sub = fs // 2
+        fh, fw = hh // sub, hw // sub
+        reff = cv2.resize(ref, (fw, fh), interpolation=cv2.INTER_AREA) if sub > 1 else ref
+        ref8 = _to8(cv2.GaussianBlur(reff, (0, 0), 0.6), lo, hi)
+        # flow box (planet: object + margin; surface: everything)
+        if p.mode == 'planet':
+            rb = cv2.GaussianBlur(reff, (0, 0), 2.)
+            ys, xs = np.nonzero(rb > 0.05 * float(rb.max()))
+            mg = p.object_margin // fs
+            box = (max(int(ys.min()) - mg, 0), min(int(ys.max()) + 1 + mg, fh),
+                   max(int(xs.min()) - mg, 0), min(int(xs.max()) + 1 + mg, fw))
+        else:
+            box = (0, fh, 0, fw)
+        nproc = self._nproc()
+        ch = 1 if (v.color is False and p.bayer == 'Mono') else 3
+        cshape = (H, W, 3) if ch == 3 else (H, W)
+        accs = [_shared(cshape) for _u in range(nproc)]
+        waccs = [_shared((H, W)) for _u in range(nproc)]
+        cnts = [_shared((H, W)) for _u in range(nproc)] if (wgrid is not None or _G.get('derot') is not None) else None
+        _G.update(acc=accs, wacc=waccs, cnt=cnts, canvas_shape=(H, W), ref8=ref8, ref_range=(lo, hi),
+                  flow_box=box, wgrid=wgrid, flow_scale=fs)
+        ctx = mp.get_context('fork')
+        counter = ctx.Value('l', 0)
+        sel = list(selected)
+        parts = [sel[k::nproc] for k in range(nproc)]
+        procs = [ctx.Process(target=_stack_worker, args=(k, parts[k], counter, self._cancel))
+                 for k in range(nproc)]
+        for pr in procs:
+            pr.start()
+        try:
+            while any(pr.is_alive() for pr in procs):
+                time.sleep(0.2)
+                c = counter.value
+                if c < 0:
+                    self._cancel.set()
+                    raise RuntimeError(_('Error in a stacking process (see console)'))
+                self.progress(stage, c / max(len(sel), 1))
+        finally:
+            for pr in procs:
+                pr.join()
+        self._check()
+        acc = sum(accs[1:], accs[0].copy())
+        wacc = sum(waccs[1:], waccs[0].copy())
+        # coverage (number of frames per pixel) for cropping; with weights per region the
+        # weight sum varies between regions and must not be used for that
+        self.count = sum(cnts[1:], cnts[0].copy()) if cnts is not None else wacc
+        self.progress(stage, 1.)
+        self.log(_('%s of %d frames: %.1f s') % (stage, len(sel), time.time() - t))
+        return acc, wacc
+
+    @staticmethod
+    def _crop(wacc, frac, keep=None):
+        """Largest (greedy) rectangle in which the coverage is >= frac * typical coverage.
+        keep = (y0, y1, x0, x1): box that must stay inside (the planet)."""
+        H, W = wacc.shape
+        f = 8
+        small = cv2.resize(wacc, (max(W // f, 1), max(H // f, 1)), interpolation=cv2.INTER_AREA)
+        ref = np.percentile(small, 90)
+        bad = small < frac * ref
+        if keep is not None:
+            ky0, ky1, kx0, kx1 = keep[0] // f, -(-keep[1] // f), keep[2] // f, -(-keep[3] // f)
+            bad[ky0:ky1, kx0:kx1] = False
+        y0, y1, x0, x1 = 0, small.shape[0], 0, small.shape[1]
+        while y1 - y0 > 2 and x1 - x0 > 2:
+            b = bad[y0:y1, x0:x1]
+            if not b.any():
+                break
+            cand = [b[0].mean(), b[-1].mean(), b[:, 0].mean(), b[:, -1].mean()]
+            if keep is not None:          # sides that would cut into the kept box are blocked
+                if y0 + 1 > ky0:
+                    cand[0] = -1
+                if y1 - 1 < ky1:
+                    cand[1] = -1
+                if x0 + 1 > kx0:
+                    cand[2] = -1
+                if x1 - 1 < kx1:
+                    cand[3] = -1
+                if max(cand) <= 0:
+                    break
+            k = int(np.argmax(cand))
+            if k == 0:
+                y0 += 1
+            elif k == 1:
+                y1 -= 1
+            elif k == 2:
+                x0 += 1
+            else:
+                x1 -= 1
+        return (y0 * f if y0 else 0, min(y1 * f, H) if y1 < small.shape[0] else H,
+                x0 * f if x0 else 0, min(x1 * f, W) if x1 < small.shape[1] else W)
+
+
+def save_tiff16(path, img, bit_depth=8):
+    scale = 65535. / (2 ** bit_depth - 1)
+    out = np.clip(img * scale + 0.5, 0, 65535).astype(np.uint16)
+    # uncompressed: every program reads it (LZW needs extra codecs e.g. in tifffile)
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
+    if not cv2.imwrite(path, out, [cv2.IMWRITE_TIFF_COMPRESSION, 1]):
+        raise IOError(_('TIFF could not be written: %s') % path)
+    return path

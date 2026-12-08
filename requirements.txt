@@ -1,0 +1,3 @@
+numpy
+opencv-python
+PyQt5        # or PyQt6 (detected automatically)
