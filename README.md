@@ -4,7 +4,7 @@
 
 <p align="center">
   <img src="doc/jupiter.png" alt="Jupiter stacked with WarpStacker" width="420">
-  <br><em>Jupiter, stacked with WarpStacker and sharpened afterwards</em>
+  <br><em>Jupiter at Celestron 9.25, stacked with WarpStacker and sharpened afterwards</em>
 </p>
 
 WarpStacker turns thousands of short, seeing-distorted video frames (AVI, SER) into one
