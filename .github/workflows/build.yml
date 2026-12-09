@@ -1,7 +1,7 @@
 
 # Builds the ready-made programs (no Python needed) with PyInstaller:
 #   Windows: WarpStacker.exe (GUI) + warpstacker-cli.exe (console)
-#   Linux:   WarpStacker (one file, GUI; console with --cli), built on Ubuntu 22.04 so that it also
+#   Linux:   WarpStacker (GUI; console with --cli), built on Ubuntu 22.04 so that it also
 #            runs on older distributions (glibc >= 2.35, e.g. Debian 12, Ubuntu 22.04, Mint 21)
 # Start: tab "Actions" > "Build programs" > "Run workflow"   -> files under "Artifacts"
 #        or push a tag like v0.11.0                          -> files also attached to a Release
@@ -49,29 +49,26 @@ jobs:
 
       - name: Test (Windows)
         if: runner.os == 'Windows'
-        run: python packaging/smoke_test.py dist/warpstacker-cli.exe
+        run: python packaging/smoke_test.py dist/WarpStacker/warpstacker-cli.exe
 
       - name: Test (Linux)
         if: runner.os == 'Linux'
-        run: python packaging/smoke_test.py dist/WarpStacker --cli
+        run: python packaging/smoke_test.py dist/WarpStacker/WarpStacker --cli
 
       - name: Pack (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force out/WarpStacker | Out-Null
-          Copy-Item dist/WarpStacker.exe, dist/warpstacker-cli.exe, LICENSE, README.md out/WarpStacker/
-          Copy-Item -Recurse licenses out/WarpStacker/
-          Compress-Archive -Path out/WarpStacker -DestinationPath "WarpStacker-$env:VERSION-windows.zip"
+          Copy-Item LICENSE, README.md dist/WarpStacker/
+          Copy-Item -Recurse licenses dist/WarpStacker/
+          Compress-Archive -Path dist/WarpStacker -DestinationPath "WarpStacker-$env:VERSION-windows.zip"
 
       - name: Pack (Linux)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p out/WarpStacker
-          cp dist/WarpStacker LICENSE README.md out/WarpStacker/
-          cp -r licenses out/WarpStacker/
-          chmod +x out/WarpStacker/WarpStacker
-          tar -C out -czf "WarpStacker-$VERSION-linux-x86_64.tar.gz" WarpStacker
+          cp LICENSE README.md dist/WarpStacker/
+          cp -r licenses dist/WarpStacker/
+          tar -C dist -czf "WarpStacker-$VERSION-linux-x86_64.tar.gz" WarpStacker
 
       - uses: actions/upload-artifact@v7
         with:
