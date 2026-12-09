@@ -18,6 +18,7 @@ Pipeline
 import math
 import mmap
 import multiprocessing as mp
+import threading
 import os
 import time
 
@@ -595,6 +596,28 @@ def _stack_worker(slot, indices, counter, cancel):
             counter.value = -10 ** 9
 
 
+# ---- parallel back end ------------------------------------------------------------------------
+# Linux / macOS: worker processes created by fork (they inherit _G and the shared buffers).
+# Windows has no fork: threads are used instead (OpenCV and NumPy release the GIL in the heavy
+# parts). WARPSTACKER_THREADS=1 forces threads everywhere (for testing).
+USE_FORK = ('fork' in mp.get_all_start_methods()) and not os.environ.get('WARPSTACKER_THREADS')
+
+
+class _TCounter:
+    """Thread version of multiprocessing.Value('l') (value + get_lock())."""
+
+    def __init__(self, v=0):
+        self.value = v
+        self._lock = threading.Lock()
+
+    def get_lock(self):
+        return self._lock
+
+
+def _event():
+    return mp.get_context('fork').Event() if USE_FORK else threading.Event()
+
+
 def _shared(shape, dtype=np.float32):
     n = int(np.prod(shape)) * np.dtype(dtype).itemsize
     buf = mmap.mmap(-1, max(n, 1))
@@ -613,7 +636,7 @@ class Stacker:
         self.p = params or Params()
         self.progress = progress or (lambda t, f: None)
         self.log = log or (lambda s: None)
-        self._cancel = mp.get_context('fork').Event()
+        self._cancel = _event()
         if isinstance(path, (list, tuple)):
             self.video = MultiVideo(path) if len(path) > 1 else open_video(path[0])
             self.path = path[0]
@@ -632,9 +655,25 @@ class Stacker:
         return self.p.processes or os.cpu_count() or 1
 
     def _pool_map(self, func, items, stage, chunks=8):
-        ctx = mp.get_context('fork')
         out = []
         n = len(items)
+        if not USE_FORK:
+            from concurrent.futures import ThreadPoolExecutor, as_completed
+            _init_worker()
+            ex = ThreadPoolExecutor(self._nproc())
+            try:
+                futs = [ex.submit(func, it) for it in items]
+                for k, f in enumerate(as_completed(futs)):
+                    out.append(f.result())
+                    if k % 16 == 0:
+                        self.progress(stage, (k + 1) / n)
+                        if self._cancel.is_set():
+                            raise Cancelled()
+            finally:
+                ex.shutdown(wait=True, cancel_futures=True)
+            self.progress(stage, 1.)
+            return out
+        ctx = mp.get_context('fork')
         with ctx.Pool(self._nproc(), initializer=_init_worker) as pool:
             for k, r in enumerate(pool.imap_unordered(func, items, chunksize=chunks)):
                 out.append(r)
@@ -1319,12 +1358,17 @@ class Stacker:
         cnts = [_shared((H, W)) for _u in range(nproc)] if (wgrid is not None or _G.get('derot') is not None) else None
         _G.update(acc=accs, wacc=waccs, cnt=cnts, canvas_shape=(H, W), ref8=ref8, ref_range=(lo, hi),
                   flow_box=box, wgrid=wgrid, flow_scale=fs)
-        ctx = mp.get_context('fork')
-        counter = ctx.Value('l', 0)
         sel = list(selected)
         parts = [sel[k::nproc] for k in range(nproc)]
-        procs = [ctx.Process(target=_stack_worker, args=(k, parts[k], counter, self._cancel))
-                 for k in range(nproc)]
+        if USE_FORK:
+            ctx = mp.get_context('fork')
+            counter = ctx.Value('l', 0)
+            procs = [ctx.Process(target=_stack_worker, args=(k, parts[k], counter, self._cancel))
+                     for k in range(nproc)]
+        else:
+            counter = _TCounter(0)
+            procs = [threading.Thread(target=_stack_worker, args=(k, parts[k], counter, self._cancel),
+                                      daemon=True) for k in range(nproc)]
         for pr in procs:
             pr.start()
         try:

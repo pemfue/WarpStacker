@@ -22,10 +22,13 @@ WarpStacker
   SPDX-License-Identifier: GPL-3.0-or-later
 
 
-Libraries used (NOT distributed with WarpStacker, installed with pip)
----------------------------------------------------------------------
-These packages belong to their respective authors. Their licence texts are
-included for information; all of them are compatible with the GPL v3.
+Libraries used
+--------------
+The source version does NOT contain these libraries (they are installed with
+pip). The ready-made programs (WarpStacker.exe, warpstacker-cli.exe and the
+Linux file WarpStacker, built with PyInstaller) DO contain them, unchanged.
+These packages belong to their respective authors; all of them are compatible
+with the GPL v3. Their licence texts are included here.
 
   PyQt5 / PyQt6     Riverbank Computing Ltd.     GPL v3 (COPYING_GPL-3.0.txt)
                     https://www.riverbankcomputing.com/software/pyqt/
@@ -40,5 +43,15 @@ included for information; all of them are compatible with the GPL v3.
   NumPy             NumPy Developers             BSD 3-Clause (NumPy_BSD-3-Clause.txt)
                     https://numpy.org/
 
+  PyInstaller       PyInstaller Development Team GPL v2 with bootloader exception
+                    (only the start program inside the ready-made programs;
+                    the exception allows any licence for the packaged program)
+                    https://pyinstaller.org/en/stable/license.html
+
+Source code of the libraries: https://pypi.org (the respective projects).
+The complete source code of WarpStacker, including the build files for the
+ready-made programs (folder packaging/), is at
+https://github.com/pemfue-lapalma/WarpStacker
+
 Whoever passes WarpStacker on (also modified) has to include the source code
-and this folder and keep the GPL v3.
+(or a written offer / link to it) and this folder and keep the GPL v3.

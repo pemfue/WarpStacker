@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later  (see licenses/)
 """Text of the "?" tab (about)."""
 import os
+import sys
 
 from . import i18n
 from .i18n import _
@@ -12,7 +13,8 @@ PLACE = 'Corralejo, Las Palmas, España'
 CONTACT = 'pem.fue@gmail.com'
 YEAR = '2026'
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# frozen program (PyInstaller): manuals and licences are unpacked to sys._MEIPASS
+ROOT = getattr(sys, '_MEIPASS', None) or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LICENSE_DIR = os.path.join(ROOT, 'licenses')
 DOCS = {'en': os.path.join(ROOT, 'doc', 'WarpStacker_Manual_en.pdf'),
         'de': os.path.join(ROOT, 'doc', 'WarpStacker_Dokumentation_de.pdf'),

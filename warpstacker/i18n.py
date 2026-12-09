@@ -24,11 +24,25 @@ def _system_language():
         v = os.environ.get(var, '')
         if v:
             return v[:2].lower() if v[:2].lower() in LANGUAGES else 'en'
-    try:
-        loc = locale.getlocale()[0] or ''
-    except Exception:
-        loc = ''
-    return loc[:2].lower() if loc[:2].lower() in LANGUAGES else 'en'
+    loc = ''
+    if os.name == 'nt':                  # Windows: language of the user interface ('de_DE')
+        try:
+            import ctypes
+            lcid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            loc = locale.windows_locale.get(lcid, '')
+        except Exception:
+            loc = ''
+    if not loc:
+        try:
+            loc = locale.getlocale()[0] or ''
+        except Exception:
+            loc = ''
+    low = loc.lower()
+    for code, names in (('de', ('german', 'deutsch')), ('es', ('spanish', 'español', 'espanol')),
+                        ('en', ('english',))):
+        if low[:2] == code or low.startswith(names):
+            return code
+    return 'en'
 
 
 LANG = _system_language()

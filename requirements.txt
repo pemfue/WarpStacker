@@ -1,3 +1,6 @@
 numpy
 opencv-python
 PyQt5        # or PyQt6 (detected automatically)
+# optional, only for tools/dng2ser.py:
+# tifffile
+# imagecodecs   (or the program dcraw)

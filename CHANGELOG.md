@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.11.0
+- Windows supported: without `fork` the work is shared by threads (bit-identical result)
+- Ready-made programs without Python (PyInstaller): `WarpStacker.exe` / `warpstacker-cli.exe`
+  for Windows and a single file for Linux; GitHub workflow builds and tests them
+- Default language on Windows from the language of the user interface
+
+## 0.10.3
+- dng2ser: works without imagecodecs - the compressed raw data is then decoded with `dcraw`
+  (`sudo apt install dcraw`), bit-identical result
+
+## 0.10.2
+- dng2ser: Canon RAW burst frames (CSI_*) all carry the start time of the burst; times now come
+  from 30 frames/s and the frame number in the file name
+
+## 0.10.1
+- New tool `tools/dng2ser.py`: DNG image series (DSLR / mirrorless, e.g. Canon RAW burst) to a
+  16 bit Bayer SER with EXIF time stamps, optional crop around the object
+- README with pictures
+
 ## 0.10.0
 - User interface, log and command line in English, German and Spanish (Settings > Language,
   `--lang`, `WARPSTACKER_LANG`); manuals in three languages

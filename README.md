@@ -1,10 +1,10 @@
-# WarpStacker 0.10.0
+# WarpStacker 0.11.0
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
 <p align="center">
   <img src="doc/jupiter.png" alt="Jupiter stacked with WarpStacker" width="420">
-  <br><em>Jupiter at Celestron 9.25, stacked with WarpStacker and sharpened afterwards</em>
+  <br><em>Jupiter, stacked with WarpStacker and sharpened afterwards</em>
 </p>
 
 WarpStacker turns thousands of short, seeing-distorted video frames (AVI, SER) into one
@@ -61,11 +61,28 @@ combined into one image. The detected planet outline and axis are shown before s
 - Optional second pass with the warp corrected stack as reference
 - Parallel on all CPU cores; graphical user interface and command line
 
-## Installation
-Linux (tested) or macOS. Parallel processing uses `fork`, so on Windows please use WSL.
-Python 3.8 or newer:
+## Download (ready-made programs, no Python needed)
+See [Releases](../../releases):
+
+- **Windows 10/11 (64 bit):** `WarpStacker-<version>-windows.zip` - unpack, start
+  `WarpStacker.exe` (console version: `warpstacker-cli.exe`). The programs are not signed: if
+  Windows shows "Windows protected your PC", click *More info* > *Run anyway*.
+- **Linux x86-64** (Debian 12, Ubuntu 22.04 or newer): `WarpStacker-<version>-linux-x86_64.tar.gz` -
+  unpack, start `./WarpStacker` (console: `./WarpStacker --cli ...`).
+
+The programs unpack themselves on every start (a few seconds). On Windows threads are used
+instead of processes (same result, about 30 % slower than on Linux).
+
+## Installation from source
+Linux (tested), Windows or macOS with Python 3.8 or newer:
 
     pip install -r requirements.txt        # numpy, opencv-python, PyQt5 (or PyQt6)
+
+## Building the programs
+`packaging/warpstacker.spec` (PyInstaller) builds them; the GitHub workflow
+`.github/workflows/build.yml` does it for Windows and Linux: tab *Actions* > *Build programs* >
+*Run workflow* (files under *Artifacts*), or push a tag `v<version>` to get a Release.
+Locally: `pip install pyinstaller` and `pyinstaller packaging/warpstacker.spec` (result in `dist/`).
 
 ## Usage
 Graphical user interface:
@@ -95,6 +112,18 @@ Command line:
 Output: `<video>_warp_50.tif`; tags: `L` per region, `_2p` two passes, `_Nkombi` N videos
 combined, `_derot` (`R`/`L` direction given by hand), `_shift_` without warp.
 
+## Camera raw series (DNG)
+Image series from DSLR or mirrorless cameras (e.g. Canon RAW burst, converted to DNG with
+DNGLab or Adobe DNG Converter) can be turned into one SER video with time stamps:
+
+    pip install tifffile imagecodecs     # or (Debian/Ubuntu): sudo apt install python3-tifffile dcraw
+    python3 tools/dng2ser.py -o sun.ser /path/to/dng_folder
+
+The raw Bayer data is kept (black level subtracted, 16 bit). The time of every frame comes from
+EXIF DateTimeOriginal + SubSecTimeOriginal (UTC). By default only the object plus a margin is
+kept (`--crop none` for the whole frame); `--fps` sets the frame rate if the files have no usable
+time stamps.
+
 ## Language
 English, Deutsch, Español. GUI: *Settings > Language* (applies after a restart).
 Command line: `--lang de`. Everywhere: environment variable `WARPSTACKER_LANG=en|de|es`.
@@ -105,6 +134,8 @@ Default: the language of the system. Translations live in `warpstacker/i18n.py`
     warpstacker_gui.py     start the GUI
     warpstacker/           package: engine.py (stacking), video.py (AVI/SER), derotation.py,
                            dispersion.py, gui.py, cli.py, i18n.py, about.py
+    packaging/             PyInstaller spec, entry scripts, smoke test
+    tools/dng2ser.py       convert a DNG image series into a SER video
     doc/                   manuals (PDF) in English, German and Spanish, README images
     licenses/              licence texts (GPL v3 and the libraries used)
 
