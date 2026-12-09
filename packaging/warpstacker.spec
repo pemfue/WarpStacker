@@ -1,8 +1,9 @@
 # -*- mode: python -*-
 # PyInstaller spec for WarpStacker.   Build:  pyinstaller packaging/warpstacker.spec
-#   Linux / macOS: dist/WarpStacker            (one file; GUI, console with --cli)
-#   Windows:       dist/WarpStacker.exe        (GUI, no console window)
-#                  dist/warpstacker-cli.exe    (console)
+# Result: folder dist/WarpStacker/ ("onedir": starts fast, nothing is unpacked at each start)
+#   Windows: WarpStacker.exe (GUI, no console window) and warpstacker-cli.exe (console)
+#   Linux / macOS: WarpStacker (GUI; console with --cli)
+#   both use the libraries in dist/WarpStacker/_internal/
 import os
 import sys
 
@@ -16,21 +17,14 @@ datas += [(os.path.join(ROOT, 'licenses'), 'licenses'), (os.path.join(ROOT, 'LIC
 excludes = ['tkinter', 'matplotlib', 'scipy', 'pandas', 'PIL', 'IPython', 'PyQt6', 'PySide2',
             'PySide6', 'pytest']
 
+a = Analysis([os.path.join(SPECPATH, 'entry_gui.py')], pathex=[ROOT], datas=datas,
+             hiddenimports=['warpstacker.gui', 'warpstacker.cli'], excludes=excludes)
+pyz = PYZ(a.pure)
 
-def analysis(script):
-    return Analysis([os.path.join(SPECPATH, script)], pathex=[ROOT], datas=datas,
-                    hiddenimports=['warpstacker.gui', 'warpstacker.cli'], excludes=excludes,
-                    noarchive=False)
-
-
-def onefile(a, name, console):
-    pyz = PYZ(a.pure)
-    return EXE(pyz, a.scripts, a.binaries, a.datas, [], name=name, console=console,
-               strip=False, upx=False, runtime_tmpdir=None)
-
-
-a_gui = analysis('entry_gui.py')
-onefile(a_gui, 'WarpStacker', console=not WIN)
+exes = [EXE(pyz, a.scripts, [], exclude_binaries=True, name='WarpStacker', console=not WIN,
+            strip=False, upx=False)]
 if WIN:
-    a_cli = analysis('entry_cli.py')
-    onefile(a_cli, 'warpstacker-cli', console=True)
+    exes.append(EXE(pyz, a.scripts, [], exclude_binaries=True, name='warpstacker-cli',
+                    console=True, strip=False, upx=False))
+
+COLLECT(*exes, a.binaries, a.datas, strip=False, upx=False, name='WarpStacker')

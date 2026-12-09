@@ -1,4 +1,4 @@
-# WarpStacker 0.11.0
+# WarpStacker 0.11.1
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -70,8 +70,8 @@ See [Releases](../../releases):
 - **Linux x86-64** (Debian 12, Ubuntu 22.04 or newer): `WarpStacker-<version>-linux-x86_64.tar.gz` -
   unpack, start `./WarpStacker` (console: `./WarpStacker --cli ...`).
 
-The programs unpack themselves on every start (a few seconds). On Windows threads are used
-instead of processes (same result, about 30 % slower than on Linux).
+Keep the unpacked folder together (the programs need its subfolder `_internal`). On Windows
+threads are used instead of processes (same result, about 30 % slower than on Linux).
 
 ## Installation from source
 Linux (tested), Windows or macOS with Python 3.8 or newer:
@@ -82,7 +82,8 @@ Linux (tested), Windows or macOS with Python 3.8 or newer:
 `packaging/warpstacker.spec` (PyInstaller) builds them; the GitHub workflow
 `.github/workflows/build.yml` does it for Windows and Linux: tab *Actions* > *Build programs* >
 *Run workflow* (files under *Artifacts*), or push a tag `v<version>` to get a Release.
-Locally: `pip install pyinstaller` and `pyinstaller packaging/warpstacker.spec` (result in `dist/`).
+Locally: `pip install pyinstaller` and `pyinstaller packaging/warpstacker.spec` (result: folder
+`dist/WarpStacker/`).
 
 ## Usage
 Graphical user interface:
@@ -105,7 +106,7 @@ Command line:
 | `-2` | two passes |
 | `--derot off\|Jupiter\|Saturn\|Mars` | derotation (planet mode) |
 | `--axis`, `--sign auto\|right\|left`, `--tilt` | derotation geometry by hand |
-| `--bayer RGGB\|…\|Mono`, `--debayer` | colour |
+| `--bayer auto\|RGGB\|…\|Mono`, `--debayer` | colour (auto: Bayer pattern from the SER header / ASIAir file) |
 | `--no-defects`, `--no-moons`, `--no-adc`, `--no-warp`, `--fast` | switch steps off |
 | `-o DIR`, `-p N`, `--lang en\|de\|es` | output folder, processes, language |
 

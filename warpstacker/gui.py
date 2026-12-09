@@ -367,7 +367,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.mode = QtWidgets.QComboBox()
         self.mode.addItems([_('Planet'), _('Moon / surface')])
         self.bayer = QtWidgets.QComboBox()
-        self.bayer.addItems(['RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'])
+        self.bayer.addItems([_('automatic'), 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'])
+        self.bayer.setToolTip(_('automatic: from the SER file header or the ASIAir settings file '
+                                '(video.avi.txt), otherwise RGGB'))
         self.debayer = QtWidgets.QComboBox()
         self.debayer.addItems(['Bilinear', 'Edge aware', 'VNG'])
         self.pct = QtWidgets.QDoubleSpinBox()
@@ -524,7 +526,11 @@ class MainWindow(QtWidgets.QMainWindow):
     def load_settings(self):
         s = self.settings
         self.mode.setCurrentIndex(int(s.value('mode', 0)))
-        self.bayer.setCurrentText(s.value('bayer', 'RGGB'))
+        b = s.value('bayer', 'auto')
+        if b == 'auto':
+            self.bayer.setCurrentIndex(0)
+        else:
+            self.bayer.setCurrentText(b)
         self.debayer.setCurrentText(s.value('debayer', 'Bilinear'))
         self.pct.setValue(float(s.value('pct', 50)))
         self.local.setChecked(s.value('local', 'false') in (True, 'true'))
@@ -550,7 +556,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def save_settings(self):
         s = self.settings
         s.setValue('mode', self.mode.currentIndex())
-        s.setValue('bayer', self.bayer.currentText())
+        s.setValue('bayer', self._bayer_value())
         s.setValue('debayer', self.debayer.currentText())
         s.setValue('pct', self.pct.value())
         s.setValue('local', self.local.isChecked())
@@ -571,9 +577,12 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('two_pass', self.two_pass.isChecked())
         s.setValue('outdir', self.outdir.text())
 
+    def _bayer_value(self):
+        return 'auto' if self.bayer.currentIndex() == 0 else self.bayer.currentText()
+
     def params(self):
         return Params(mode='planet' if self.mode.currentIndex() == 0 else 'surface',
-                      bayer=self.bayer.currentText(), debayer=self.debayer.currentText(),
+                      bayer=self._bayer_value(), debayer=self.debayer.currentText(),
                       select_percent=self.pct.value(), local_selection=self.local.isChecked(),
                       tile=self.tile.value(), normalize=self.norm.isChecked(),
                       min_overlap=self.overlap.value() / 100.,
@@ -773,7 +782,8 @@ class MainWindow(QtWidgets.QMainWindow):
             v = open_video(path)
             raw = v.frame(0)
             p = self.params()
-            from .engine import _debayer
+            from .engine import _debayer, resolve_bayer
+            p.bayer = resolve_bayer(v, p.bayer, path)[0]
             img = _debayer(raw, p)
             self.v_frame.set_image(img)
             self._frame_overlay(raw, p)
@@ -799,7 +809,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 row = self.files.currentRow()
                 if row < 0:
                     return
-                raw = open_video(self.files.item(row).data(USER_ROLE)).frame(0)
+                vpath = self.files.item(row).data(USER_ROLE)
+                vid = open_video(vpath)
+                raw = vid.frame(0)
+                from .engine import resolve_bayer
+                p.bayer = resolve_bayer(vid, p.bayer, vpath)[0]
             from .engine import _half_mono
             from . import derotation
             row = self.files.currentRow()

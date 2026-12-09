@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.1
+Fixes from the first Windows test report (thanks to Dirk):
+- Bayer pattern "automatic" (new default): taken from the SER file header or the ASIAir settings
+  file, otherwise RGGB; shown in the log. Before, a GRBG video was debayered as RGGB: red and
+  blue both came from green pixels (purple cast, equal dispersion values, more noise)
+- Note in the log if the chosen pattern differs from the file
+- Number of stacking workers limited by the free memory; on "out of memory" stacking is repeated
+  with half the workers (large Moon videos with many cores)
+- Ready-made programs as a folder ("onedir"): start in a fraction of a second instead of 2-3 s
+
 ## 0.11.0
 - Windows supported: without `fork` the work is shared by threads (bit-identical result)
 - Ready-made programs without Python (PyInstaller): `WarpStacker.exe` / `warpstacker-cli.exe`

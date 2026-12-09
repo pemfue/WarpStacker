@@ -450,6 +450,28 @@ DE = {
         'mit --combine: Referenz aus allen Videos (Standard: nur erstes Video, mit Derotation das Video mit der besten Bildqualität)',
     '⚙ Settings':
         '⚙ Einstellungen',
+    'automatic: from the SER file header or the ASIAir settings file (video.avi.txt), otherwise RGGB':
+        'automatisch: aus dem SER-Dateikopf oder der ASIAir-Einstellungsdatei (video.avi.txt), sonst RGGB',
+    'Bayer pattern (auto: from the SER header or the ASIAir settings file, otherwise RGGB)':
+        'Bayer-Muster (auto: aus dem SER-Kopf oder der ASIAir-Einstellungsdatei, sonst RGGB)',
+    'the file header':
+        'dem Dateikopf',
+    'from the file header':
+        'aus dem Dateikopf',
+    'from %s':
+        'aus %s',
+    'not stored in the file, default':
+        'nicht in der Datei angegeben, Standard',
+    'Colour: %s (%s)':
+        'Farbe: %s (%s)',
+    'mono':
+        'mono',
+    'Stacking with %d instead of %d workers (free memory %.1f GB)':
+        'Stacking mit %d statt %d Workern (freier Speicher %.1f GB)',
+    'Out of memory: stacking again with %d workers':
+        'Speicher reicht nicht: Stacking erneut mit %d Workern',
+    'Not enough memory for stacking':
+        'Nicht genug Speicher für das Stacking',
 }
 
 ES = {
@@ -849,6 +871,28 @@ ES = {
         'con --combine: referencia de todos los vídeos (por defecto: solo el primer vídeo; con derrotación, el vídeo de mejor calidad)',
     '⚙ Settings':
         '⚙ Ajustes',
+    'automatic: from the SER file header or the ASIAir settings file (video.avi.txt), otherwise RGGB':
+        'automático: de la cabecera del archivo SER o del archivo de ajustes de ASIAir (video.avi.txt), si no RGGB',
+    'Bayer pattern (auto: from the SER header or the ASIAir settings file, otherwise RGGB)':
+        'patrón Bayer (auto: de la cabecera SER o del archivo de ajustes de ASIAir, si no RGGB)',
+    'the file header':
+        'la cabecera del archivo',
+    'from the file header':
+        'de la cabecera del archivo',
+    'from %s':
+        'de %s',
+    'not stored in the file, default':
+        'no indicado en el archivo, por defecto',
+    'Colour: %s (%s)':
+        'Color: %s (%s)',
+    'mono':
+        'mono',
+    'Stacking with %d instead of %d workers (free memory %.1f GB)':
+        'Apilado con %d en lugar de %d procesos (memoria libre %.1f GB)',
+    'Out of memory: stacking again with %d workers':
+        'Memoria insuficiente: apilado de nuevo con %d procesos',
+    'Not enough memory for stacking':
+        'No hay memoria suficiente para el apilado',
 }
 
 TABLES = {'de': DE, 'es': ES}

@@ -91,6 +91,8 @@ class SerVideo(_MemmapVideo):
         offsets = offsets[offsets + size <= fsize]
         super().__init__(path, offsets, width, height, dtype, color=color)
         self.bayer = self.BAYER.get(color_id)
+        # what the header says: Bayer pattern, 'Mono' (ColorID 0) or None (RGB / unknown)
+        self.header_bayer = self.bayer or ('Mono' if color_id == 0 else None)
         self.bit_depth = depth
         # optional trailer with one 64 bit time stamp (100 ns ticks) per frame
         end = 178 + nframes * size
@@ -487,6 +489,7 @@ class MultiVideo:
         self.dtype = v0.dtype
         self.color = v0.color
         self.bayer = v0.bayer
+        self.header_bayer = getattr(v0, 'header_bayer', None)
         self.bit_depth = v0.bit_depth
         self.path = paths[0]
         self.paths = list(paths)

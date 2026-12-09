@@ -77,7 +77,7 @@ class Cancelled(Exception):
 class Params:
     def __init__(self, **kw):
         self.mode = 'surface'            # 'planet' or 'surface'
-        self.bayer = 'RGGB'              # 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'
+        self.bayer = 'auto'              # 'auto' (from the file), 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'
         self.debayer = 'Bilinear'
         self.select_percent = 50.
         self.local_selection = False     # select best frames per image region
@@ -138,6 +138,32 @@ def _canon(m, i):
     M = np.float32([[c, -s, cx - c * cx + s * cy], [s, c, cy - s * cx - c * cy]])
     return cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
                           borderMode=cv2.BORDER_REPLICATE)
+
+
+def resolve_bayer(video, bayer, path):
+    """Bayer pattern to use. bayer 'auto': from the SER header, else from the ASIAir settings
+    file (video.avi.txt), else RGGB. Returns (pattern, source text or None, note or None)."""
+    from .video import read_sidecar
+    hb = getattr(video, 'header_bayer', None)
+    try:
+        sc = read_sidecar(path)
+    except Exception:
+        sc = None
+    sb = sc.get('bayer') if sc else None
+    if getattr(video, 'color', False):          # frames are already in colour
+        return (bayer if bayer != 'auto' else 'RGGB'), None, None
+    if bayer != 'auto':
+        known = hb or sb
+        if known and known != bayer:
+            src = _('the file header') if hb else sc['file']
+            return bayer, None, _('Note: according to %s the Bayer pattern is %s, set is %s') \
+                % (src, known, bayer)
+        return bayer, None, None
+    if hb:
+        return hb, _('from the file header'), None
+    if sb:
+        return sb, _('from %s') % sc['file'], None
+    return 'RGGB', _('not stored in the file, default'), None
 
 
 def _debayer(raw, p):
@@ -589,6 +615,9 @@ def _stack_worker(slot, indices, counter, cancel):
                 wacc += wl
             with counter.get_lock():
                 counter.value += 1
+    except MemoryError:
+        with counter.get_lock():
+            counter.value = -2 * 10 ** 9          # out of memory: retried with fewer workers
     except Exception:
         import traceback
         traceback.print_exc()
@@ -612,6 +641,39 @@ class _TCounter:
 
     def get_lock(self):
         return self._lock
+
+
+def available_memory():
+    """Memory (bytes) that can still be used without swapping, or None if unknown.
+    Windows: the smaller of free RAM and free commit (RAM + page file)."""
+    try:
+        if os.name == 'nt':
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong),
+                            ('ullTotalPhys', ctypes.c_ulonglong), ('ullAvailPhys', ctypes.c_ulonglong),
+                            ('ullTotalPageFile', ctypes.c_ulonglong),
+                            ('ullAvailPageFile', ctypes.c_ulonglong),
+                            ('ullTotalVirtual', ctypes.c_ulonglong),
+                            ('ullAvailVirtual', ctypes.c_ulonglong),
+                            ('ullAvailExtendedVirtual', ctypes.c_ulonglong)]
+            m = MS()
+            m.dwLength = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return min(m.ullAvailPhys, m.ullAvailPageFile)
+        with open('/proc/meminfo') as f:
+            for line in f:
+                if line.startswith('MemAvailable:'):
+                    return int(line.split()[1]) * 1024
+        if hasattr(os, 'sysconf'):
+            return os.sysconf('SC_AVPHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+    except Exception:
+        pass
+    return None
+
+
+STACK_BYTES_PER_PIXEL = 150      # measured ~100 B per pixel and worker (colour), with reserve
 
 
 def _event():
@@ -690,6 +752,7 @@ class Stacker:
         p, v = self.p, self.video
         cv2.setNumThreads(1)
         N, H, W = v.number, v.height, v.width
+        p.bayer, bsrc, bnote = resolve_bayer(v, p.bayer, self.path)
         if p.bayer != 'Mono' and (H & 1 or W & 1):
             H -= H & 1
             W -= W & 1
@@ -706,10 +769,11 @@ class Stacker:
             st_ = sidecar_text(getattr(vp, 'path', self.path))
             if st_:
                 self.log('--- %s ---\n%s' % st_)
-        sc = read_sidecar(self.path)
-        if sc and sc.get('bayer') and p.bayer != 'Mono' and sc['bayer'] != p.bayer:
-            self.log(_('Note: according to %s the Bayer pattern is %s, set is %s')
-                     % (sc['file'], sc['bayer'], p.bayer))
+        if bnote:
+            self.log(bnote)
+        if bsrc:
+            self.log(_('Colour: %s (%s)') % (_('mono') if p.bayer == 'Mono' else 'Bayer ' + p.bayer,
+                                             bsrc))
         _G.clear()
         _G.update(video=v, p=p, thumb_size=(tw, th))
 
@@ -1353,35 +1417,64 @@ class Stacker:
         nproc = self._nproc()
         ch = 1 if (v.color is False and p.bayer == 'Mono') else 3
         cshape = (H, W, 3) if ch == 3 else (H, W)
-        accs = [_shared(cshape) for _u in range(nproc)]
-        waccs = [_shared((H, W)) for _u in range(nproc)]
-        cnts = [_shared((H, W)) for _u in range(nproc)] if (wgrid is not None or _G.get('derot') is not None) else None
-        _G.update(acc=accs, wacc=waccs, cnt=cnts, canvas_shape=(H, W), ref8=ref8, ref_range=(lo, hi),
-                  flow_box=box, wgrid=wgrid, flow_scale=fs)
+        # limit the number of workers by the free memory (large Moon / Sun frames)
+        if not p.processes:
+            avail = available_memory()
+            if avail:
+                per = STACK_BYTES_PER_PIXEL * H * W * (1. if ch == 3 else 0.5)
+                lim = max(1, int(0.6 * avail / per))
+                if lim < nproc:
+                    self.log(_('Stacking with %d instead of %d workers (free memory %.1f GB)')
+                             % (lim, nproc, avail / 1e9))
+                    nproc = lim
         sel = list(selected)
-        parts = [sel[k::nproc] for k in range(nproc)]
-        if USE_FORK:
-            ctx = mp.get_context('fork')
-            counter = ctx.Value('l', 0)
-            procs = [ctx.Process(target=_stack_worker, args=(k, parts[k], counter, self._cancel))
-                     for k in range(nproc)]
-        else:
-            counter = _TCounter(0)
-            procs = [threading.Thread(target=_stack_worker, args=(k, parts[k], counter, self._cancel),
-                                      daemon=True) for k in range(nproc)]
-        for pr in procs:
-            pr.start()
-        try:
-            while any(pr.is_alive() for pr in procs):
-                time.sleep(0.2)
-                c = counter.value
-                if c < 0:
-                    self._cancel.set()
-                    raise RuntimeError(_('Error in a stacking process (see console)'))
-                self.progress(stage, c / max(len(sel), 1))
-        finally:
+        while True:
+            accs = [_shared(cshape) for _u in range(nproc)]
+            waccs = [_shared((H, W)) for _u in range(nproc)]
+            cnts = [_shared((H, W)) for _u in range(nproc)] \
+                if (wgrid is not None or _G.get('derot') is not None) else None
+            _G.update(acc=accs, wacc=waccs, cnt=cnts, canvas_shape=(H, W), ref8=ref8,
+                      ref_range=(lo, hi), flow_box=box, wgrid=wgrid, flow_scale=fs)
+            parts = [sel[k::nproc] for k in range(nproc)]
+            if USE_FORK:
+                ctx = mp.get_context('fork')
+                counter = ctx.Value('l', 0)
+                procs = [ctx.Process(target=_stack_worker, args=(k, parts[k], counter, self._cancel))
+                         for k in range(nproc)]
+            else:
+                counter = _TCounter(0)
+                procs = [threading.Thread(target=_stack_worker,
+                                          args=(k, parts[k], counter, self._cancel), daemon=True)
+                         for k in range(nproc)]
             for pr in procs:
-                pr.join()
+                pr.start()
+            failed = 0
+            try:
+                while any(pr.is_alive() for pr in procs):
+                    time.sleep(0.2)
+                    c = counter.value
+                    if c < 0:
+                        failed = c
+                        self._cancel.set()
+                        break
+                    self.progress(stage, c / max(len(sel), 1))
+            finally:
+                for pr in procs:
+                    pr.join()
+            oom = failed < -1.5e9                 # (other workers may still have counted on)
+            if oom and nproc > 1:      # out of memory: again with fewer workers
+                self._cancel.clear()
+                accs = waccs = cnts = None
+                _G.update(acc=None, wacc=None, cnt=None)
+                nproc = max(1, nproc // 2)
+                self.log(_('Out of memory: stacking again with %d workers') % nproc)
+                t = time.time()
+                continue
+            if oom:
+                raise MemoryError(_('Not enough memory for stacking'))
+            if failed:
+                raise RuntimeError(_('Error in a stacking process (see console)'))
+            break
         self._check()
         acc = sum(accs[1:], accs[0].copy())
         wacc = sum(waccs[1:], waccs[0].copy())

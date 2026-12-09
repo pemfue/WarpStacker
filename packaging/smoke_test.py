@@ -44,6 +44,8 @@ def main():
     tifs = glob.glob(os.path.join(out, '*.tif'))
     if r.returncode != 0 or not tifs:
         sys.exit('smoke test FAILED')
+    if 'Bayer RGGB' not in r.stdout:
+        sys.exit('smoke test FAILED: Bayer pattern not taken from the SER header')
     print('smoke test OK:', os.path.basename(tifs[0]), os.path.getsize(tifs[0]), 'bytes')
 
 

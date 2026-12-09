@@ -46,7 +46,9 @@ def main(argv=None):
     a.add_argument('-s', '--select', type=float, default=50.)
     a.add_argument('-l', '--local', action='store_true', help=_('select per image region'))
     a.add_argument('--tile', type=int, default=128)
-    a.add_argument('--bayer', default='RGGB')
+    a.add_argument('--bayer', default='auto', choices=['auto', 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'],
+                   help=_('Bayer pattern (auto: from the SER header or the ASIAir settings file, '
+                          'otherwise RGGB)'))
     a.add_argument('--debayer', default='Bilinear')
     a.add_argument('-p', '--processes', type=int, default=0)
     a.add_argument('--no-defects', action='store_true', help=_('do not remove hot/cold pixels'))
