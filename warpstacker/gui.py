@@ -499,6 +499,12 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Crop edges below'), self.coverage)
         form.addRow(_('Processes'), self.procs)
         form.addRow(_('Output folder'), od)
+        form.setVerticalSpacing(3)
+        for cb in (self.mode, self.bayer, self.debayer, self.derot, self.dsign, self.speed):
+            cb.setSizeAdjustPolicy(
+                QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon if QT6
+                else QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(14)
         box = QtWidgets.QGroupBox(_('Settings'))
         box.setLayout(form)
 
@@ -515,12 +521,30 @@ class MainWindow(QtWidgets.QMainWindow):
 
         left = QtWidgets.QVBoxLayout()
         left.addWidget(QtWidgets.QLabel(_('Videos (drag & drop works too):')))
-        left.addWidget(self.files, 1)
+        self.files.setMinimumHeight(60)
+        self.files.setMaximumHeight(110)
+        left.addWidget(self.files, 0)
         fb = QtWidgets.QHBoxLayout()
         fb.addWidget(b_add)
         fb.addWidget(b_del)
         left.addLayout(fb)
-        left.addWidget(box)
+        # settings in a scroll area: on small screens (or with a panel at the bottom) the start
+        # button and the progress bar below stay visible, the settings scroll instead
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(box)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame if QT6 else QtWidgets.QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if QT6
+                                            else Qt.ScrollBarAlwaysOff)
+        scroll.setMinimumHeight(120)
+        box.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred if QT6 else
+                          QtWidgets.QSizePolicy.Preferred,
+                          QtWidgets.QSizePolicy.Policy.Minimum if QT6 else
+                          QtWidgets.QSizePolicy.Minimum)
+        scroll.setMinimumWidth(box.minimumSizeHint().width()
+                               + scroll.verticalScrollBar().sizeHint().width() + 4)
+        self._settings_scroll = scroll
+        left.addWidget(scroll, 4)
         sb = QtWidgets.QHBoxLayout()
         sb.addWidget(self.b_start)
         sb.addWidget(self.b_stop)
@@ -529,7 +553,7 @@ class MainWindow(QtWidgets.QMainWindow):
         left.addWidget(self.bar)
         lw = QtWidgets.QWidget()
         lw.setLayout(left)
-        lw.setMaximumWidth(460)
+        lw.setMaximumWidth(500)
 
         # --- right: previews + log
         self.tabs = QtWidgets.QTabWidget()
@@ -562,7 +586,13 @@ class MainWindow(QtWidgets.QMainWindow):
         main.addWidget(split)
         main.setSizes([360, 900])
         self.setCentralWidget(main)
-        self.resize(1300, 820)
+        # never larger than the free screen area (without task bars / panels)
+        scr = QtWidgets.QApplication.primaryScreen()
+        if scr is not None:
+            ag = scr.availableGeometry()
+            self.resize(min(1300, ag.width() - 20), min(820, ag.height() - 40))
+        else:
+            self.resize(1300, 820)
         self.setAcceptDrops(True)
         self.load_settings()
         self._build_menu()

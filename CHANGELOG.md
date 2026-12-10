@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+- User interface: the settings are in a scroll area, so the "Stack" button and the progress bar
+  always stay visible on smaller screens or with a task bar / panel at the bottom; more compact
+  rows, the video list takes less height, and the window opens no larger than the free screen area
+
 ## 0.13.0
 - Impact flash check also in **Moon mode**: searches the dark part of the image (night side
   lit by earthshine, and the sky) at a distance from the lit part and the terminator. Lunar
