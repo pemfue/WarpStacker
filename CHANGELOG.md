@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+- Build: the version number is now also read when written with double quotes (the automatic
+  build of 0.12.0 stopped at this point, so 0.12.0 has no ready-made programs)
+
 ## 0.12.0
 - New optional **impact flash check** (planet mode; GUI: "Search for impact flashes",
   console: `--impacts`, threshold `--impact-sigma`, default 7 sigma). Uses the global alignment

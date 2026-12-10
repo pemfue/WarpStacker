@@ -32,7 +32,7 @@ def main():
     if plat not in wanted:
         print('%s is not listed in packaging/platforms.txt - nothing to do' % plat)
         return
-    version = re.search(r"__version__\s*=\s*'([^']+)'",
+    version = re.search(r"__version__\s*=\s*['\"]([^'\"]+)['\"]",
                         open(os.path.join(ROOT, 'warpstacker', '__init__.py')).read()).group(1)
     print('WarpStacker %s for %s' % (version, tag), flush=True)
 

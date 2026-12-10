@@ -1,4 +1,4 @@
-# WarpStacker 0.12.0
+# WarpStacker 0.12.1
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
