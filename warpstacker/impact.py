@@ -495,34 +495,46 @@ def curve_image(res, ev, path):
     return True
 
 
-def _avi_y800(path, frames, usec):
-    """Minimal uncompressed AVI (Y800, 8 bit, top-down) as written by ASIAir."""
+def _avi(path, frames, usec):
+    """Minimal uncompressed AVI: 8 bit grey (Y800, as ASIAir) or 24 bit colour (BGR, top-down)."""
     import struct
-    h, w = frames[0].shape
+    h, w = frames[0].shape[:2]
+    col = frames[0].ndim == 3
     n = len(frames)
-    fsz = w * h
+    stride = (w * 3 + 3) & ~3 if col else w
+    fsz = stride * h
     pad = fsz & 1
 
     def chunk(cid, data):
         return cid + struct.pack('<I', len(data)) + data + (b'\0' if len(data) & 1 else b'')
+
+    def raw(fr):
+        if not col:
+            return np.ascontiguousarray(fr, np.uint8).tobytes()
+        buf = np.zeros((h, stride), np.uint8)
+        buf[:, :w * 3] = fr.reshape(h, w * 3)    # top-down (negative height, as ffmpeg writes)
+        return buf.tobytes()
+    handler = b'\0\0\0\0' if col else b'Y800'
     avih = struct.pack('<14I', int(usec), int(fsz * 1e6 / max(usec, 1)), 0, 0x10, n, 0, 1, fsz,
                        w, h, 0, 0, 0, 0)
-    strh = b'vids' + b'Y800' + struct.pack('<IHHIIIIIIiI4h', 0, 0, 0, 0, int(usec), 1000000, 0, n,
+    strh = b'vids' + handler + struct.pack('<IHHIIIIIIiI4h', 0, 0, 0, 0, int(usec), 1000000, 0, n,
                                            fsz, -1, 0, 0, 0, w, h)
-    strf = struct.pack('<IiiHH4sIiiII', 40, w, h, 1, 8, b'Y800', fsz, 0, 0, 0, 0)
+    strf = struct.pack('<IiiHHIIiiII', 40, w, -h, 1, 24, 0, fsz, 0, 0, 0, 0) if col else \
+        struct.pack('<IiiHH4sIiiII', 40, w, h, 1, 8, b'Y800', fsz, 0, 0, 0, 0)
     strl = b'LIST' + struct.pack('<I', 4 + len(chunk(b'strh', strh)) + len(chunk(b'strf', strf))) \
         + b'strl' + chunk(b'strh', strh) + chunk(b'strf', strf)
     hdrl_body = b'hdrl' + chunk(b'avih', avih) + strl
     hdrl = b'LIST' + struct.pack('<I', len(hdrl_body)) + hdrl_body
     movi_size = 4 + n * (8 + fsz + pad)
-    idx = b''.join(struct.pack('<4sIII', b'00db', 0x10, 4 + k * (8 + fsz + pad), fsz)
+    cid = b'00dc' if col else b'00db'
+    idx = b''.join(struct.pack('<4sIII', cid, 0x10, 4 + k * (8 + fsz + pad), fsz)
                    for k in range(n))
     riff_size = 4 + len(hdrl) + 8 + movi_size + 8 + len(idx)
     with open(path, 'wb') as f:
         f.write(b'RIFF' + struct.pack('<I', riff_size) + b'AVI ' + hdrl)
         f.write(b'LIST' + struct.pack('<I', movi_size) + b'movi')
         for fr in frames:
-            f.write(b'00db' + struct.pack('<I', fsz) + np.ascontiguousarray(fr, np.uint8).tobytes())
+            f.write(cid + struct.pack('<I', fsz) + raw(fr))
             if pad:
                 f.write(b'\0')
         f.write(b'idx1' + struct.pack('<I', len(idx)) + idx)
@@ -550,8 +562,9 @@ def _ser(path, frames, bayer, times=None):
 
 def write_clip(video, res, ev, base, bayer):
     """Short video around one event (+-CURVE_S), cut from the ORIGINAL raw frames around the
-    event, following the alignment so that the place stays in the middle. 8 bit mono / Bayer ->
-    AVI (Y800, like ASIAir), otherwise SER. Returns the file name or None."""
+    event, following the alignment so that the place stays in the middle. Colour videos are
+    debayered (AVI, 24 bit BGR), mono videos stay grey (AVI, Y800); 16 bit data is scaled to
+    8 bit. Returns the file name or None."""
     shifts = res.get('shifts')
     if shifts is None or video is None:
         return None
@@ -565,7 +578,7 @@ def write_clip(video, res, ev, base, bayer):
         size = int(np.clip(2.6 * 2 * res['radius'], 128, 512))
     else:
         size = 256
-    size -= size % 2
+    size -= size % 4                    # rows without padding in 24 bit AVI
     ok = res.get('ok')
     cxp, cyp = ev['pos_frame_px']
     dpk = shifts[pk]
@@ -589,13 +602,20 @@ def write_clip(video, res, ev, base, bayer):
         frames.append(out)
     if not frames:
         return None
-    tag = '_f%d' % pk
-    if frames[0].dtype == np.uint8 and frames[0].ndim == 2:
-        name = base + tag + '.avi'
-        _avi_y800(name, frames, fps_dt * 1e6)
-    else:
-        name = base + tag + '.ser'
-        _ser(name, frames, bayer)
+    # debayer (the crop starts on even pixels, so the Bayer phase is that of the video) and
+    # bring 16 bit data to 8 bit with one common scale for the whole clip
+    cv_b = {'RGGB': 'BG', 'GRBG': 'GB', 'GBRG': 'GR', 'BGGR': 'RG'}.get(bayer)
+    if cv_b and frames[0].ndim == 2:
+        code = getattr(cv2, 'COLOR_Bayer%s2BGR_EA' % cv_b)
+        frames = [cv2.cvtColor(np.ascontiguousarray(f), code) for f in frames]
+    if frames[0].dtype != np.uint8:
+        smp = np.stack(frames[::max(1, len(frames) // 20)])
+        lo, hi = (float(v) for v in np.percentile(smp, [0.1, 99.95]))
+        sc = 255. / max(hi - lo, 1.)
+        frames = [np.clip((f.astype(np.float32) - lo) * sc, 0, 255).astype(np.uint8)
+                  for f in frames]
+    name = base + '_f%d.avi' % pk
+    _avi(name, frames, fps_dt * 1e6)
     return name
 
 

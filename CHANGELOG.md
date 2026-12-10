@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+- Impact clips are now **debayered** (colour AVI, 24 bit) instead of the raw Bayer mosaic;
+  mono videos stay grey (Y800); 16 bit data is scaled to 8 bit for the whole clip. The clip is
+  cut on even pixels, so the colours follow the Bayer pattern of the video
+
 ## 0.14.0
 - Impact check: for every event (up to 10) a **time curve** `<name>_impact_<k>.png`
   (significance and brightness change at that place, +-2 s around the maximum) and a short
