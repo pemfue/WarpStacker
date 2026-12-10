@@ -1,4 +1,4 @@
-# WarpStacker 0.11.1
+# WarpStacker 0.12.0
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -39,7 +39,8 @@ Jupiter turns once in less than ten hours, so its details move several pixels wi
 minutes. WarpStacker rotates every frame on a spheroid back to the time of the reference
 (polar axis from the belts, tilt towards Earth from a built-in ephemeris, direction found
 automatically). This allows recordings of many minutes, and whole series of videos, to be
-combined into one image. The detected planet outline and axis are shown before stacking:
+combined into one image. The detected planet outline, axis and grid are shown before stacking;
+an orange arrow along the equator shows the direction of rotation (where the clouds move):
 
 <p align="center">
   <img src="doc/screenshot_derotation.png" alt="Planet geometry overlay for derotation" width="800">
@@ -59,6 +60,8 @@ combined into one image. The detected planet outline and axis are shown before s
 - Moons moving during long recordings are tracked
 - Atmospheric dispersion correction (red/blue against green, sub-pixel, no resampling blur)
 - Optional second pass with the warp corrected stack as reference
+- Optional **impact flash check** (Jupiter / Saturn): searches all frames of the aligned video
+  for short point-like flashes and writes a report image and a JSON file next to the stack
 - Parallel on all CPU cores; graphical user interface and command line
 
 ## Download (ready-made programs, no Python needed)
@@ -79,11 +82,12 @@ Linux (tested), Windows or macOS with Python 3.8 or newer:
     pip install -r requirements.txt        # numpy, opencv-python, PyQt5 (or PyQt6)
 
 ## Building the programs
-`packaging/warpstacker.spec` (PyInstaller) builds them; the GitHub workflow
-`.github/workflows/build.yml` does it for Windows and Linux: tab *Actions* > *Build programs* >
-*Run workflow* (files under *Artifacts*), or push a tag `v<version>` to get a Release.
-Locally: `pip install pyinstaller` and `pyinstaller packaging/warpstacker.spec` (result: folder
-`dist/WarpStacker/`).
+GitHub builds them: tab *Actions* > *Build programs* > *Run workflow* (files under *Artifacts*),
+or create a Release with a tag `v<version>` - the programs are then attached to the Release.
+The workflow file `.github/workflows/build.yml` stays the same for every version; all build
+settings are in `packaging/`: `ci_build.py` (build, test, pack), `warpstacker.spec` (PyInstaller),
+`platforms.txt` (Windows, Linux; macOS off), `python-version`, `requirements-build.txt`.
+Locally: `python packaging/ci_build.py` (result in `release/`).
 
 ## Usage
 Graphical user interface:
@@ -107,6 +111,7 @@ Command line:
 | `--derot off\|Jupiter\|Saturn\|Mars` | derotation (planet mode) |
 | `--axis`, `--sign auto\|right\|left`, `--tilt` | derotation geometry by hand |
 | `--bayer auto\|RGGB\|…\|Mono`, `--debayer` | colour (auto: Bayer pattern from the SER header / ASIAir file) |
+| `--impacts`, `--impact-sigma 7` | search for impact flashes (planet mode), threshold in sigma |
 | `--no-defects`, `--no-moons`, `--no-adc`, `--no-warp`, `--fast` | switch steps off |
 | `-o DIR`, `-p N`, `--lang en\|de\|es` | output folder, processes, language |
 
@@ -134,7 +139,8 @@ Default: the language of the system. Translations live in `warpstacker/i18n.py`
 ## Project layout
     warpstacker_gui.py     start the GUI
     warpstacker/           package: engine.py (stacking), video.py (AVI/SER), derotation.py,
-                           dispersion.py, gui.py, cli.py, i18n.py, about.py
+                           dispersion.py, impact.py, gui.py, cli.py, i18n.py,
+                           about.py
     packaging/             PyInstaller spec, entry scripts, smoke test
     tools/dng2ser.py       convert a DNG image series into a SER video
     doc/                   manuals (PDF) in English, German and Spanish, README images

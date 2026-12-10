@@ -67,6 +67,10 @@ def main(argv=None):
     a.add_argument('--tilt', type=float, default=None,
                    help=_('tilt of the axis towards Earth in degrees, > 0 = upper pole towards us (otherwise automatic from the ephemeris)'))
     a.add_argument('--no-moons', action='store_true', help=_('do not track moons'))
+    a.add_argument('--impacts', action='store_true',
+                   help=_('search all frames for impact flashes (planet mode)'))
+    a.add_argument('--impact-sigma', type=float, default=7.0,
+                   help=_('threshold for impact flashes in sigma (default 7)'))
     a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))
     a.add_argument('--fast', action='store_true', help=_('flow at quarter resolution'))
     a.add_argument('-o', '--outdir')
@@ -81,7 +85,7 @@ def main(argv=None):
                    two_pass=o.two_pass, ref_first_video=not o.ref_all,
                    dispersion=not o.no_adc, track_moons=not o.no_moons,
                    derotate=o.derot, derot_axis=o.axis, derot_sign={'auto': 0, 'right': 1, 'left': -1, 'rechts': 1, 'links': -1}[o.sign],
-                   derot_tilt=o.tilt)
+                   derot_tilt=o.tilt, impact_check=o.impacts, impact_sigma=o.impact_sigma)
         last = {}
 
         def prog(stage, f):
@@ -94,6 +98,12 @@ def main(argv=None):
         out = output_name(v, p, o.outdir)
         save_tiff16(out, img, s.video.bit_depth)
         print('->', out)
+        if s.info.get('impact'):
+            from .impact import save_report
+            try:
+                save_report(out, s.info['impact'], log=print)
+            except Exception as ex:
+                print(_('Impact report could not be saved: %s') % ex)
 
 
 if __name__ == '__main__':

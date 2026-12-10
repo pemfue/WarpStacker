@@ -18,6 +18,7 @@ Pipeline
 import math
 import mmap
 import multiprocessing as mp
+import shutil
 import threading
 import os
 import time
@@ -102,6 +103,8 @@ class Params:
         self.derot_sign = 0              # clouds move in the image: 0 automatic, +1 right, -1 left
         self.derot_tilt = None           # tilt of the axis towards us in degrees, > 0 = upper
                                          # pole visible (None = automatic: ephemeris + test)
+        self.impact_check = False        # planet mode: search all frames for impact flashes
+        self.impact_sigma = 7.0          # detection threshold in sigma
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise KeyError(k)
@@ -436,6 +439,33 @@ def _ref_frame(i):
     return i, out, valid, (0., 0.)
 
 
+# ---- impact flashes: planet cut-outs of all frames -------------------------------------------
+def _impact_crop(i):
+    """Cut out the planet of frame i (half res, aligned with the global shift; with a reference
+    also fine aligned by phase correlation) into the shared stack file."""
+    x0, y0, S = _G['impact_box']
+    d = _G['shifts'][i]
+    m = _canon(_half_mono(_raw(i), _G['p'].bayer), i)
+    # canvas(q) = frame(q + d / 2)  ->  crop(u) = frame(u + box + d / 2)
+    tx, ty = x0 + d[1] / 2, y0 + d[0] / 2
+    fl = cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP
+    crop = cv2.warpAffine(m, np.float32([[1, 0, tx], [0, 1, ty]]), (S, S), flags=fl,
+                          borderMode=cv2.BORDER_REPLICATE)
+    ref = _G.get('impact_ref')
+    if ref is not None:
+        (fx, fy), _r = cv2.phaseCorrelate(ref, crop, _G['impact_win'])
+        if abs(fx) < 0.1 * S and abs(fy) < 0.1 * S:
+            crop = cv2.warpAffine(m, np.float32([[1, 0, tx + fx], [0, 1, ty + fy]]), (S, S),
+                                  flags=fl, borderMode=cv2.BORDER_REPLICATE)
+    key = (_G['impact_path'], os.getpid())
+    st = _G.get('impact_mm')
+    if st is None or st[0] != key:
+        st = (key, np.load(_G['impact_path'], mmap_mode='r+'))
+        _G['impact_mm'] = st
+    st[1][_G['impact_row'][i]] = crop
+    return i
+
+
 # ---- moons: mean images of time segments ----------------------------------------------------
 def _segment_mean(indices):
     p = _G['p']
@@ -693,8 +723,10 @@ class Stacker:
     """Usage: s = Stacker(path, params, progress=callback); result = s.run()
     progress(stage_text, fraction 0..1). Call s.cancel() from another thread to stop."""
 
-    def __init__(self, path, params=None, progress=None, log=None):
+    def __init__(self, path, params=None, progress=None, log=None, notify=None):
         self.path = path
+        # notify(key, value): intermediate results for the GUI, e.g. ('derotation', dict)
+        self.notify = notify or (lambda k, v: None)
         self.p = params or Params()
         self.progress = progress or (lambda t, f: None)
         self.log = log or (lambda s: None)
@@ -968,6 +1000,16 @@ class Stacker:
         times, how = frame_times(v)
         _G['times'] = times
         self.times_info = how
+        # impact flashes (planet mode, optional): all usable frames
+        self.info['impact'] = None
+        if p.mode == 'planet' and p.impact_check:
+            try:
+                self.info['impact'] = self._impact_check(ref, np.nonzero(ok)[0], times)
+            except Cancelled:
+                raise
+            except Exception as ex:          # never let this break the stack
+                self.log(_('Impact check failed: %s') % ex)
+        self._check()
         # derotation (planet mode)
         _G['derot'] = None
         if p.mode == 'planet' and p.derotate in ('Jupiter', 'Saturn', 'Mars'):
@@ -1202,8 +1244,9 @@ class Stacker:
         _G['derot'] = (geom, sign * w * (times - t_ref))
         self.info['derot_geom'] = geom          # full res canvas coordinates
         self.info['derotation'] = dict(axis=geom.axis_deg, re=geom.re, sign=sign,
-                                       direction=dir_word(sign),
+                                       direction=dir_word(sign), user=sign * img_s,
                                        minutes=span / 60., tilt=tilt)
+        self.notify('derotation', dict(self.info['derotation']))
         # reference again, now derotated
         _G.pop('coarse_ref', None)
         rr = self._pool_map(_ref_frame, list(ref_idx), _('Reference'), chunks=1)
@@ -1484,6 +1527,85 @@ class Stacker:
         self.progress(stage, 1.)
         self.log(_('%s of %d frames: %.1f s') % (stage, len(sel), time.time() - t))
         return acc, wacc
+
+    def _impact_check(self, ref, idx, times):
+        from . import impact
+        t = time.time()
+        stage = _('Impact check')
+        self.progress(stage, 0.)
+        # planet: largest bright area (moons ignored), centroid and radius from the area
+        rb = cv2.GaussianBlur(ref.astype(np.float32), (0, 0), 1.0)
+        bg = float(np.median(rb))
+        thr = bg + 0.25 * (float(np.percentile(rb, 99.9)) - bg)
+        nl, lab, stats, _c = cv2.connectedComponentsWithStats((rb > thr).astype(np.uint8), 8)
+        if nl < 2 or stats[1:, cv2.CC_STAT_AREA].max() < 50:
+            self.log(_('Impact check: no planet found'))
+            return None
+        lab_k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        ys, xs = np.nonzero(lab == lab_k)
+        wgt = (rb[ys, xs] - bg).astype(np.float64)
+        r = math.sqrt(len(ys) / math.pi)
+        cx, cy = float((xs * wgt).sum() / wgt.sum()), float((ys * wgt).sum() / wgt.sum())
+        S = int(2 * math.ceil(1.2 * r)) + 1
+        n = len(idx)
+        stack, tmp = impact.new_stack(n, S)
+        try:
+            row = np.full(self.video.number, -1, np.int64)
+            row[idx] = np.arange(n)
+            path = os.path.join(tmp, 'stack.npy')
+            stack.flush()
+            _G.update(impact_box=(cx - (S - 1) / 2., cy - (S - 1) / 2., S), impact_path=path,
+                      impact_row=row, impact_ref=None)
+            _G.pop('impact_mm', None)
+            self._pool_map(_impact_crop, list(idx), stage + ' 1/3', chunks=16)
+            # fine alignment against a preliminary median
+            stack = np.load(path, mmap_mode='r+')
+            ref0 = np.median(stack[impact.subsample(n, 101)], axis=0).astype(np.float32)
+            _G.update(impact_ref=ref0, impact_win=cv2.createHanningWindow((S, S), cv2.CV_32F))
+            _G.pop('impact_mm', None)
+            self._pool_map(_impact_crop, list(idx), stage + ' 2/3', chunks=16)
+            _G.pop('impact_mm', None)
+            stack = np.load(path, mmap_mode='r')
+            tt = np.asarray(times, dtype=np.float64)[idx]
+            dur = float(tt[-1] - tt[0]) if n > 1 else 0.
+            window = 10. if dur > 60. else None
+            res = impact.detect_on_aligned(
+                stack, tt, r, threshold=self.p.impact_sigma, window_s=window, log=self.log,
+                progress=lambda f: self.progress(stage + ' 3/3', f), check=self._check)
+            del stack
+        finally:
+            _G.pop('impact_mm', None)
+            _G.pop('impact_ref', None)
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.progress(stage + ' 3/3', 1.)
+        # positions in the full resolution frame of the peak and in radii
+        c = (S - 1) / 2.
+        full = []
+        for ev in res['events']:
+            i = int(idx[ev['peak_frame']])
+            d = _G['shifts'][i]
+            px = cx - c + ev['pos_crop_px'][0] + d[1] / 2
+            py = cy - c + ev['pos_crop_px'][1] + d[0] / 2
+            full.append(dict(ev, video_frame=i, first_video_frame=int(idx[ev['first_frame']]),
+                             last_video_frame=int(idx[ev['last_frame']]),
+                             pos_frame_px=[round(float(2 * px + 0.5), 1), round(float(2 * py + 0.5), 1)]))
+        res['events_full'] = full
+        self.log(_('Impact check: %d frames, flash size %.1f px, averaged over %d frames%s, '
+                   'threshold %.1f sigma: %.1f s')
+                 % (n, 2 * res['fwhm'], res['k'],
+                    (_(', sliding median over %.0f s') % window) if window else '',
+                    self.p.impact_sigma, time.time() - t))
+        if not full:
+            j = int(np.argmax(res['z_max'])) if n else 0
+            self.log(_('Impact check: no flash found (largest %.1f sigma in frame %d)')
+                     % (float(res['z_max'][j]) if n else 0., int(idx[j]) if n else 0))
+        for ev in full:
+            self.log(_('IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, '
+                       'at x=%.0f y=%.0f in the frame (%+.2f / %+.2f planet radii from the centre)')
+                     % (ev['first_video_frame'], ev['last_video_frame'], ev['video_frame'],
+                        ev['peak_time_s'], ev['z_peak'], ev['pos_frame_px'][0],
+                        ev['pos_frame_px'][1], ev['pos_rel_radius'][0], ev['pos_rel_radius'][1]))
+        return res
 
     @staticmethod
     def _crop(wacc, frac, keep=None):

@@ -81,6 +81,15 @@ def sub_earth_latitude(planet, unix_time):
     return math.degrees(math.asin(float(-np.dot(pole, u))))
 
 
+def image_sign(geom):
+    """+1 if the body direction +e (equator, front side) points to the right in the image
+    (with a horizontal axis: downwards), else -1. User direction = body sign * image_sign."""
+    ev = geom.e
+    if abs(ev[0]) >= abs(ev[1]):
+        return 1. if ev[0] > 0 else -1.
+    return 1. if ev[1] > 0 else -1.
+
+
 class Geometry:
     """Planet in the image. axis_deg: direction of the polar axis (0 = horizontal);
     tilt_deg: tilt of the axis towards the observer, > 0 = the pole at the TOP of the image

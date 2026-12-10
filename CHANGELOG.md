@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.12.0
+- New optional **impact flash check** (planet mode; GUI: "Search for impact flashes",
+  console: `--impacts`, threshold `--impact-sigma`, default 7 sigma). Uses the global alignment
+  of the stacking run, crops the planet from every frame, refines the position against a median
+  reference, filters for point-like spots of the expected flash size (2.2 % of the planet
+  diameter), averages over 0.15 s and compares each pixel with its own noise. An event needs
+  the threshold in at least 3 frames at the same place. Long recordings (> 60 s) use a sliding
+  median over 10 s
+- Result in the log (frames, time, significance, position in the frame and in planet radii),
+  as `<name>_impact.png` (detection image and significance curve) and `<name>_impact.json`;
+  the GUI also shows a notice when a flash was found
+
+## 0.11.4
+- Direction "automatic": the arrow appears in the "Frame" tab as soon as the direction has been
+  found during stacking (not only after the end, when the window switches to "Result")
+
+## 0.11.3
+- Direction of rotation shown as an orange arrow along the equator of the planet grid: in the
+  "Frame" tab when the direction is given by hand or was found in the last stacking, in the
+  "Reference" tab after stacking with the direction found
+
+## 0.11.2
+- Build: all build logic moved to `packaging/ci_build.py`; the workflow file
+  `.github/workflows/build.yml` no longer needs to change with new versions
+
 ## 0.11.1
 Fixes from the first Windows test report (thanks to Dirk):
 - Bayer pattern "automatic" (new default): taken from the SER file header or the ASIAir settings

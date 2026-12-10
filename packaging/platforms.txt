@@ -1,0 +1,4 @@
+# Platforms for which the GitHub workflow builds programs (one per line).
+# Possible: windows, linux, macos   (macos is untested, therefore off)
+windows
+linux

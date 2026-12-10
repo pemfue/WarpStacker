@@ -38,6 +38,7 @@ if QT6:
     ANTIALIAS = QtGui.QPainter.RenderHint.Antialiasing
     DASH = Qt.PenStyle.DashLine
     NOPEN, NOBRUSH = Qt.PenStyle.NoPen, Qt.BrushStyle.NoBrush
+    CAP_ROUND = Qt.PenCapStyle.RoundCap
 else:
     ALIGN_CENTER = Qt.AlignCenter
     KEEP_ASPECT = Qt.KeepAspectRatio
@@ -48,6 +49,7 @@ else:
     ANTIALIAS = QtGui.QPainter.Antialiasing
     DASH = Qt.DashLine
     NOPEN, NOBRUSH = Qt.NoPen, Qt.NoBrush
+    CAP_ROUND = Qt.RoundCap
 
 VIDEO_FILTER = 'Videos (*.avi *.AVI *.ser *.SER)'
 VIDEO_EXT = ('.avi', '.ser')
@@ -141,10 +143,12 @@ class ImageView(QtWidgets.QLabel):
         self._geom = None
         self._update()
 
-    def set_geometry(self, geom, label=''):
-        """Overlay: planet outline, polar axis and a 15° grid (geom in image pixel coords)."""
+    def set_geometry(self, geom, label='', rot=None):
+        """Overlay: planet outline, polar axis and a 15° grid (geom in image pixel coords).
+        rot: +1 / -1 = direction of rotation along +e / -e (arrow), None = unknown."""
         self._geom = geom
         self._geom_label = label
+        self._geom_rot = rot
         self._update()
 
     def resizeEvent(self, e):
@@ -158,13 +162,14 @@ class ImageView(QtWidgets.QLabel):
         g = getattr(self, '_geom', None)
         if g is not None:
             s = pm.width() / self._pix.width()
-            draw_geometry(pm, g, s, getattr(self, '_geom_label', ''))
+            draw_geometry(pm, g, s, getattr(self, '_geom_label', ''), getattr(self, '_geom_rot', None))
         self.setPixmap(pm)
 
 
-def draw_geometry(pm, g, s, label=''):
+def draw_geometry(pm, g, s, label='', rot=None):
     """Draw outline, grid (every 15°) and polar axis of the planet onto pixmap pm (scale s).
-    The grid follows the tilt of the axis towards the observer (hidden parts left out)."""
+    The grid follows the tilt of the axis towards the observer (hidden parts left out).
+    rot = +1 / -1: arrow along the equator in the direction in which the clouds move."""
     import math
     p = QtGui.QPainter(pm)
     p.setRenderHint(ANTIALIAS)
@@ -211,11 +216,42 @@ def draw_geometry(pm, g, s, label=''):
         if q[2] > 0.02 * g.re:
             p.drawEllipse(QtCore.QPointF(q[0] * s, q[1] * s), 4, 4)
     p.setBrush(NOBRUSH)
+    if rot:
+        # direction of rotation: arrow on the front side along the equator (as the clouds move)
+        lons = [r(l) for l in range(-50, 51, 2)]
+        if rot < 0:
+            lons = lons[::-1]
+        pts = []
+        for lon in lons:
+            x, y, z = g.project(math.sin(lon), 0., math.cos(lon))
+            pts.append(QtCore.QPointF(x * s, y * s))
+        col = QtGui.QColor(255, 150, 30, 240)
+        pen = QtGui.QPen(col, 3)
+        pen.setCapStyle(CAP_ROUND)
+        p.setPen(pen)
+        p.drawPolyline(QtGui.QPolygonF(pts))
+        tip, prev = pts[-1], pts[-4]
+        ang = math.atan2(tip.y() - prev.y(), tip.x() - prev.x())
+        hl = max(10., 0.12 * g.re * s)
+        head = [tip] + [QtCore.QPointF(tip.x() - hl * math.cos(ang + d),
+                                       tip.y() - hl * math.sin(ang + d)) for d in (0.45, -0.45)]
+        p.setBrush(col)
+        p.setPen(QtGui.QPen(col, 1))
+        p.drawPolygon(QtGui.QPolygonF([head[1], head[0], head[2]]))
+        p.setBrush(NOBRUSH)
     if label:
         p.setPen(QtGui.QColor(255, 220, 60))
         for k, ln in enumerate(label.split('\n')):
             p.drawText(8, 18 + 16 * k, ln)
     p.end()
+
+
+def derotation_dir_word(geom, user):
+    """'to the right' / 'to the left' (horizontal axis: 'downwards' / 'upwards') for user sign."""
+    ev = geom.e
+    if abs(ev[0]) >= abs(ev[1]):
+        return _('to the right') if user > 0 else _('to the left')
+    return _('downwards') if user > 0 else _('upwards')
 
 
 class Plot(QtWidgets.QWidget):
@@ -305,6 +341,7 @@ class Worker(QtCore.QObject):
     progress = QtCore.pyqtSignal(str, float)
     log = QtCore.pyqtSignal(str)
     stacked = QtCore.pyqtSignal(object, object, object, str)     # img, ref, info, outfile
+    note = QtCore.pyqtSignal(str, object)                         # intermediate result (key, value)
     finished = QtCore.pyqtSignal()
 
     def __init__(self, jobs):
@@ -322,11 +359,17 @@ class Worker(QtCore.QObject):
             try:
                 self.log.emit('WarpStacker %s — %s' % (__version__, ' + '.join(path) if isinstance(path, list) else path))
                 self.stacker = Stacker(path, params, progress=self.progress.emit,
-                                       log=self.log.emit)
+                                       log=self.log.emit, notify=self.note.emit)
                 img = self.stacker.run()
                 out = output_name(path, params, outdir)
                 save_tiff16(out, img, self.stacker.video.bit_depth)
                 self.log.emit(_('Saved: %s') % out)
+                if self.stacker.info.get('impact'):
+                    from .impact import save_report
+                    try:
+                        save_report(out, self.stacker.info['impact'], log=self.log.emit)
+                    except Exception as ex:
+                        self.log.emit(_('Impact report could not be saved: %s') % ex)
                 self.stacked.emit(img, self.stacker.reference, self.stacker.info, out)
             except Cancelled:
                 self.log.emit(_('Cancelled.'))
@@ -385,6 +428,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
         self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
+        self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes (planet)'))
+        self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes (impacts on '
+                                  'Jupiter / Saturn).\nResult in the log and as <name>_impact.png / '
+                                  '.json next to the stack.'))
         self.derot = QtWidgets.QComboBox()
         self.derot.addItems([_('Off'), 'Jupiter', 'Saturn', 'Mars'])
         self.derot.setToolTip(_('Rotate the planet in every frame back to the time of the reference\n(time from file names / frame rate / SER time stamps)'))
@@ -439,6 +486,7 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(self.defects)
         form.addRow(self.adc)
         form.addRow(self.moons)
+        form.addRow(self.impacts)
         form.addRow(_('Derotation'), self.derot)
         form.addRow(_('Polar axis'), self.axis)
         form.addRow(_('Direction'), self.dsign)
@@ -517,7 +565,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setAcceptDrops(True)
         self.load_settings()
         self._build_menu()
-        for wdg in (self.derot, self.mode, self.bayer):
+        for wdg in (self.derot, self.mode, self.bayer, self.dsign):
             wdg.currentIndexChanged.connect(lambda *_: self._frame_overlay())
         self.axis.valueChanged.connect(lambda *_: self._frame_overlay())
         self.tilt.valueChanged.connect(lambda *_: self._frame_overlay())
@@ -544,6 +592,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
         self.moons.setChecked(s.value('moons', 'true') in (True, 'true'))
+        self.impacts.setChecked(s.value('impacts', 'false') in (True, 'true'))
         dr = s.value('derot', 'off')
         self.derot.setCurrentIndex(('Jupiter', 'Saturn', 'Mars').index(dr) + 1
                                    if dr in ('Jupiter', 'Saturn', 'Mars') else 0)
@@ -570,6 +619,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('combine', self.combine.isChecked())
         s.setValue('adc', self.adc.isChecked())
         s.setValue('moons', self.moons.isChecked())
+        s.setValue('impacts', self.impacts.isChecked())
         s.setValue('derot', ('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()])
         s.setValue('axis', self.axis.value())
         s.setValue('dsign', self.dsign.currentIndex())
@@ -592,6 +642,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
                       track_moons=self.moons.isChecked(),
+                      impact_check=self.impacts.isChecked(),
                       derotate=('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()],
                       derot_axis=None if self.axis.value() < -90 else self.axis.value(),
                       derot_sign=(0, 1, -1)[self.dsign.currentIndex()],
@@ -830,9 +881,20 @@ class MainWindow(QtWidgets.QMainWindow):
                 tl = _('tilt %+.1f° (given, > 0 = upper pole towards us)') % B
             gh = derotation.estimate(_half_mono(raw, p.bayer), p.derotate, p.derot_axis, B)
             geom = gh.scaled(0.5)
+            if p.derot_sign:
+                user, how = p.derot_sign, _('given')
+            elif path and path in getattr(self, '_derot_dir', {}):
+                user, how = self._derot_dir[path], _('found automatically')
+            else:
+                user, how = None, None
+            rot = user * derotation.image_sign(geom) if user else None
+            arrow = (_('Arrow: clouds move %s (%s)') % (
+                derotation_dir_word(geom, user), how)) if user else \
+                _('Direction of rotation: found while stacking (automatic)')
             self.v_frame.set_geometry(
                 geom, _('First frame: axis %.1f°%s, radius %.0f px\n%s')
-                % (geom.axis_deg, '' if p.derot_axis is None else _(' (given)'), geom.re, tl))
+                % (geom.axis_deg, '' if p.derot_axis is None else _(' (given)'), geom.re, tl)
+                + '\n' + arrow, rot)
         except Exception as ex:
             self.log(_('Planet geometry in the first frame cannot be determined: %s') % ex)
 
@@ -849,6 +911,7 @@ class MainWindow(QtWidgets.QMainWindow):
         p = self.params()
         outdir = self.outdir.text().strip() or None
         paths = self._paths()
+        self._stack_paths = list(paths)
         if self.combine.isChecked() and len(paths) > 1:
             jobs = [(sorted(paths), p, outdir)]
         else:
@@ -859,6 +922,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.thread.started.connect(self.worker.run)
         self.worker.progress.connect(self.on_progress)
         self.worker.log.connect(self.log)
+        self.worker.note.connect(self.on_note)
         self.worker.stacked.connect(self.on_stacked)
         self.worker.finished.connect(self.on_finished)
         self.b_start.setEnabled(False)
@@ -876,19 +940,48 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stage.setText('%s  %d %%   (Stack %d/%d)' % (stage, int(f * 100), max(k, 1), max(n, 1)))
         self.bar.setValue(int(f * 1000))
 
+    def _remember_direction(self, user):
+        """Direction found by the automatic (+1 right / -1 left): arrow in the 'Frame' tab."""
+        if not hasattr(self, '_derot_dir'):
+            self._derot_dir = {}
+        for f in getattr(self, '_stack_paths', []):
+            self._derot_dir[f] = user
+        self._frame_overlay()
+
+    def on_note(self, key, value):
+        if key == 'derotation' and value.get('user'):
+            self._remember_direction(value['user'])
+
     def on_stacked(self, img, ref, info, out):
+        imp = info.get('impact')
+        if imp and imp.get('events_full'):
+            ev = imp['events_full'][0]
+            mb = QtWidgets.QMessageBox(self)
+            mb.setWindowTitle(_('Impact flash?'))
+            mb.setText(_('%d possible impact flash(es) found in %s.\n\nStrongest: frame %d at %.2f s, '
+                         '%.1f sigma, x=%.0f y=%.0f.\n\nPlease check the frames around it; details '
+                         'in the log and in %s') % (
+                len(imp['events_full']), os.path.basename(out), ev['video_frame'], ev['peak_time_s'],
+                ev['z_peak'], ev['pos_frame_px'][0], ev['pos_frame_px'][1],
+                os.path.splitext(os.path.basename(out))[0] + '_impact.png'))
+            mb.setModal(False)
+            mb.show()
+            self._impact_box = mb
         self.v_result.set_image(img)
         self.v_ref.set_image(ref)
         if info.get('derot_geom') is not None:
             gref = info['derot_geom'].scaled(2.)       # reference is at half resolution
             d = info.get('derotation', {})
             tl = d.get('tilt', 0.) or 0.
+            sg = d.get('sign')
             self.v_ref.set_geometry(gref, _('Derotation: axis %.1f°, %.1f min, clouds %s, tilt %.1f°%s')
                                     % (gref.axis_deg, d.get('minutes', 0),
                                        d.get('direction', '?'), abs(tl),
                                        '' if not tl else
                                        (_(' (upper pole towards us)') if tl > 0 else
-                                        _(' (lower pole towards us)'))))
+                                        _(' (lower pole towards us)'))), sg)
+            if d.get('user'):
+                self._remember_direction(d['user'])
         label = (_('%d of %d frames') % (info['n_stack'], info['n_valid'])
                  + (_(' (per region)') if self.local.isChecked() else ''))
         okm = np.asarray(info['ok'])

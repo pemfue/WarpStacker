@@ -1,0 +1,5 @@
+# packages for building the ready-made programs (used by ci_build.py)
+numpy
+opencv-python-headless
+PyQt5
+pyinstaller

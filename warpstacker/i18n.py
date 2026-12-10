@@ -472,6 +472,34 @@ DE = {
         'Speicher reicht nicht: Stacking erneut mit %d Workern',
     'Not enough memory for stacking':
         'Nicht genug Speicher für das Stacking',
+    'Arrow: clouds move %s (%s)':
+        'Pfeil: Wolken ziehen %s (%s)',
+    'given':
+        'vorgegeben',
+    'found in the last stacking':
+        'beim letzten Stacken ermittelt',
+    'Direction of rotation: found while stacking (automatic)':
+        'Drehrichtung: wird beim Stacken ermittelt (automatisch)',
+    'found automatically':
+        'automatisch ermittelt',
+    # 0.12.0 impact check
+    'Impact check': 'Impakt-Prüfung',
+    'Search for impact flashes (planet)': 'Nach Impakt-Blitzen suchen (Planet)',
+    'Checks ALL frames for short point-like flashes (impacts on Jupiter / Saturn).\nResult in the log and as <name>_impact.png / .json next to the stack.': 'Prüft ALLE Frames auf kurze punktförmige Blitze (Einschläge auf Jupiter / Saturn).\nErgebnis im Protokoll und als <Name>_impact.png / .json neben dem Stack.',
+    'Impact flash?': 'Impakt-Blitz?',
+    '%d possible impact flash(es) found in %s.\n\nStrongest: frame %d at %.2f s, %.1f sigma, x=%.0f y=%.0f.\n\nPlease check the frames around it; details in the log and in %s': '%d möglicher Impakt-Blitz/Blitze in %s gefunden.\n\nStärkster: Frame %d bei %.2f s, %.1f Sigma, x=%.0f y=%.0f.\n\nBitte die Frames in der Umgebung prüfen; Details im Protokoll und in %s',
+    'Impact check: %d frames, flash size %.1f px, averaged over %d frames%s, threshold %.1f sigma: %.1f s': 'Impakt-Prüfung: %d Frames, Blitzgröße %.1f px, gemittelt über %d Frames%s, Schwelle %.1f Sigma: %.1f s',
+    ', sliding median over %.0f s': ', gleitender Median über %.0f s',
+    'Impact check: no flash found (largest %.1f sigma in frame %d)': 'Impakt-Prüfung: kein Blitz gefunden (größter Wert %.1f Sigma in Frame %d)',
+    'IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, at x=%.0f y=%.0f in the frame (%+.2f / %+.2f planet radii from the centre)': 'IMPAKT-BLITZ? Frames %d-%d, Maximum in Frame %d bei %.2f s, %.1f Sigma, bei x=%.0f y=%.0f im Frame (%+.2f / %+.2f Planetenradien vom Zentrum)',
+    'Impact check: no planet found': 'Impakt-Prüfung: kein Planet gefunden',
+    'Impact check failed: %s': 'Impakt-Prüfung fehlgeschlagen: %s',
+    'Impact check saved: %s.png / .json': 'Impakt-Prüfung gespeichert: %s.png / .json',
+    'Impact report could not be saved: %s': 'Impakt-Bericht konnte nicht gespeichert werden: %s',
+    'threshold %.1f sigma': 'Schwelle %.1f Sigma',
+    'largest significance per frame (sigma) over the time (s)': 'größte Signifikanz pro Frame (Sigma) über die Zeit (s)',
+    'search all frames for impact flashes (planet mode)': 'alle Frames nach Impakt-Blitzen durchsuchen (Planetenmodus)',
+    'threshold for impact flashes in sigma (default 7)': 'Schwelle für Impakt-Blitze in Sigma (Standard 7)',
 }
 
 ES = {
@@ -893,6 +921,34 @@ ES = {
         'Memoria insuficiente: apilado de nuevo con %d procesos',
     'Not enough memory for stacking':
         'No hay memoria suficiente para el apilado',
+    'Arrow: clouds move %s (%s)':
+        'Flecha: las nubes se mueven %s (%s)',
+    'given':
+        'indicado',
+    'found in the last stacking':
+        'determinado en el último apilado',
+    'Direction of rotation: found while stacking (automatic)':
+        'Sentido de giro: se determina al apilar (automático)',
+    'found automatically':
+        'determinado automáticamente',
+    # 0.12.0 impact check
+    'Impact check': 'Búsqueda de impactos',
+    'Search for impact flashes (planet)': 'Buscar destellos de impacto (planeta)',
+    'Checks ALL frames for short point-like flashes (impacts on Jupiter / Saturn).\nResult in the log and as <name>_impact.png / .json next to the stack.': 'Revisa TODOS los fotogramas en busca de destellos puntuales breves (impactos en Júpiter / Saturno).\nResultado en el registro y como <nombre>_impact.png / .json junto al apilado.',
+    'Impact flash?': '¿Destello de impacto?',
+    '%d possible impact flash(es) found in %s.\n\nStrongest: frame %d at %.2f s, %.1f sigma, x=%.0f y=%.0f.\n\nPlease check the frames around it; details in the log and in %s': '%d posible(s) destello(s) de impacto en %s.\n\nEl más fuerte: fotograma %d a %.2f s, %.1f sigma, x=%.0f y=%.0f.\n\nRevise los fotogramas cercanos; detalles en el registro y en %s',
+    'Impact check: %d frames, flash size %.1f px, averaged over %d frames%s, threshold %.1f sigma: %.1f s': 'Búsqueda de impactos: %d fotogramas, tamaño del destello %.1f px, promedio de %d fotogramas%s, umbral %.1f sigma: %.1f s',
+    ', sliding median over %.0f s': ', mediana móvil de %.0f s',
+    'Impact check: no flash found (largest %.1f sigma in frame %d)': 'Búsqueda de impactos: ningún destello (máximo %.1f sigma en el fotograma %d)',
+    'IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, at x=%.0f y=%.0f in the frame (%+.2f / %+.2f planet radii from the centre)': '¿DESTELLO DE IMPACTO? fotogramas %d-%d, máximo en el fotograma %d a %.2f s, %.1f sigma, en x=%.0f y=%.0f del fotograma (%+.2f / %+.2f radios desde el centro)',
+    'Impact check: no planet found': 'Búsqueda de impactos: no se encontró el planeta',
+    'Impact check failed: %s': 'La búsqueda de impactos falló: %s',
+    'Impact check saved: %s.png / .json': 'Búsqueda de impactos guardada: %s.png / .json',
+    'Impact report could not be saved: %s': 'No se pudo guardar el informe de impactos: %s',
+    'threshold %.1f sigma': 'umbral %.1f sigma',
+    'largest significance per frame (sigma) over the time (s)': 'significancia máxima por fotograma (sigma) en el tiempo (s)',
+    'search all frames for impact flashes (planet mode)': 'buscar destellos de impacto en todos los fotogramas (modo planeta)',
+    'threshold for impact flashes in sigma (default 7)': 'umbral para destellos de impacto en sigma (por defecto 7)',
 }
 
 TABLES = {'de': DE, 'es': ES}
