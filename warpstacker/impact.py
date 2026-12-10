@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # WarpStacker - Copyright (C) 2026 Peter Müller, Corralejo, Las Palmas, España
 # SPDX-License-Identifier: GPL-3.0-or-later  (see licenses/)
-"""Search for impact flashes (optional, planet mode).
+"""Search for impact flashes (optional; planet mode and Moon mode).
 
 All frames (not only the selected ones) are cut out around the planet, aligned with the global
 shifts of the stacking (plus a fine correction) and brightness matched. A flash is a short,
@@ -13,6 +13,11 @@ point-like brightening:
   3. normal variation of every pixel (robust, MAD over time) -> significance z in sigma.
   4. event = z above the threshold at the same place in several frames.
 Based on the stand-alone detector JupiterImpact v0.2 (detect_on_aligned).
+
+Moon mode (dark_mask, group_moon): only the dark area (night side with earthshine, sky) at a
+distance from everything lit is searched; lunar flashes last only 1-3 frames, so one frame is
+enough, but single pixels (cosmic rays, hot pixels), events longer than 0.5 s (stars) and
+several flashes at different places within 1.5 s (satellites) are sorted out.
 """
 import json
 import math
@@ -188,6 +193,131 @@ def detect_on_aligned(stack, times, radius, fwhm=None, flash_s=0.15, window_s=No
 
 
 # ---------------------------------------------------------------------------------------------
+# Moon: flashes on the night side (earthshine). Frames are processed one by one (whole field),
+# the reference is the median of a sample of aligned frames, the noise is measured per frame in
+# the dark area and corrected by a map of the local variability.
+MOON_FWHM = 2.5          # flash size at half resolution (px), about 1" seeing at 0.18"/px
+MOON_MAX_S = 0.5         # lunar flashes last 20-200 ms: longer events are stars / artefacts
+MOON_SHARP = 0.15        # neighbours / peak below this: single pixel (cosmic ray, hot pixel)
+
+
+def dog(img, fwhm):
+    """Point filter: difference of two Gaussians matched to the flash size."""
+    sig = fwhm / 2.3548
+    return cv2.GaussianBlur(img, (0, 0), sig) - cv2.GaussianBlur(img, (0, 0), 3 * sig)
+
+
+def dark_mask(ref, fwhm=MOON_FWHM):
+    """Search area: dark part of the image (night side with earthshine, sky), at a distance from
+    everything lit (terminator, bright limb). None if there is (almost) no dark area."""
+    rb = cv2.GaussianBlur(ref.astype(np.float32), (0, 0), 3.0)
+    lo, hi = np.percentile(rb, [1, 99])
+    if hi - lo <= 0:
+        return None
+    lit = (rb > lo + 0.08 * (hi - lo)).astype(np.uint8)
+    m = int(max(10, round(6 * fwhm)))
+    lit = cv2.dilate(lit, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * m + 1, 2 * m + 1)))
+    dark = (lit == 0).astype(np.uint8)
+    b = int(round(2 * fwhm)) + 2
+    dark[:b] = 0
+    dark[-b:] = 0
+    dark[:, :b] = 0
+    dark[:, -b:] = 0
+    nl, lab, st, _c = cv2.connectedComponentsWithStats(dark, 8)
+    keep = np.zeros(nl, bool)
+    keep[1:] = st[1:, cv2.CC_STAT_AREA] >= 400 * fwhm * fwhm
+    mask = keep[lab]
+    if mask.sum() < 0.01 * mask.size:
+        return None
+    return mask
+
+
+def peak_sharpness(m, x, y):
+    """Mean of the 8 neighbours relative to the peak (background subtracted) in the unshifted
+    half resolution frame: ~0.4-0.6 for a seeing blurred flash, ~0 for a single pixel."""
+    h, w = m.shape
+    x, y = int(round(x)), int(round(y))
+    if not (4 <= x < w - 4 and 4 <= y < h - 4):
+        return 1.0
+    win = m[y - 4:y + 5, x - 4:x + 5].astype(np.float64)
+    bg = float(np.median(np.concatenate([win[0], win[-1], win[1:-1, 0], win[1:-1, -1]])))
+    c = win[3:6, 3:6] - bg
+    j = int(np.argmax(c))
+    py, px = y - 1 + j // 3, x - 1 + j % 3
+    nb = m[py - 1:py + 2, px - 1:px + 2].astype(np.float64) - bg
+    peak = nb[1, 1]
+    if peak <= 0:
+        return 1.0
+    return float((nb.sum() - peak) / 8. / peak)
+
+
+def group_moon(cands, times, fwhm, threshold, max_s=MOON_MAX_S):
+    """cands: list of dict(i=row, x, y, z, sharp, fx, fy) sorted by row. Chains candidates at the
+    same place in neighbouring frames to events and sorts out artefacts. Returns (events,
+    rejected counts)."""
+    open_ev, done = [], []
+    for c in sorted(cands, key=lambda c: c['i']):
+        best = None
+        for e in open_ev:
+            if c['i'] - e['last'] <= 2 and math.hypot(c['x'] - e['x'], c['y'] - e['y']) <= 2 * fwhm:
+                best = e
+                break
+        if best is None:
+            best = dict(first=c['i'], last=c['i'], x=c['x'], y=c['y'], n=0, peak=c)
+            open_ev.append(best)
+        best['last'] = c['i']
+        best['n'] += 1
+        best['x'], best['y'] = c['x'], c['y']
+        if c['z'] > best['peak']['z']:
+            best['peak'] = c
+        still = []
+        for e in open_ev:
+            (still if c['i'] - e['last'] <= 2 else done).append(e)
+        open_ev = still
+    done += open_ev
+    rej = dict(sharp=0, long=0, moving=0, fixed=0)
+    # the same place on the SENSOR in several separated frames: hot pixel / sensor artefact
+    from collections import Counter
+    fixed = Counter((int(round(c['fx'] / 2)), int(round(c['fy'] / 2))) for c in cands
+                    if c['z'] >= threshold)
+    ev = []
+    for e in done:
+        p = e['peak']
+        if p['z'] < threshold:
+            continue
+        if float(times[e['last']] - times[e['first']]) > max_s:
+            rej['long'] += 1
+            continue
+        if p['sharp'] < MOON_SHARP:
+            rej['sharp'] += 1
+            continue
+        if fixed[(int(round(p['fx'] / 2)), int(round(p['fy'] / 2)))] >= 3:
+            rej['fixed'] += 1
+            continue
+        ev.append(e)
+    # several short events at different places within a short time: moving object (satellite)
+    keep = []
+    for e in ev:
+        t = float(times[e['peak']['i']])
+        near = [o for o in ev if o is not e and abs(float(times[o['peak']['i']]) - t) < 1.5
+                and math.hypot(o['x'] - e['x'], o['y'] - e['y']) > 4 * fwhm]
+        if len(near) >= 2:
+            rej['moving'] += 1
+        else:
+            keep.append(e)
+    keep.sort(key=lambda e: -e['peak']['z'])
+    out = []
+    for e in keep:
+        p = e['peak']
+        out.append(dict(first_frame=int(e['first']), last_frame=int(e['last']),
+                        peak_frame=int(p['i']), peak_time_s=float(times[p['i']]),
+                        z_peak=round(float(p['z']), 2), n_frames_over=int(e['n']),
+                        pos_crop_px=[float(p['x']), float(p['y'])],
+                        sharpness=round(float(p['sharp']), 2)))
+    return out, rej
+
+
+# ---------------------------------------------------------------------------------------------
 def _ascii(text):
     """OpenCV Hershey fonts know only ASCII: transliterate umlauts / accents."""
     import unicodedata
@@ -207,13 +337,25 @@ def report_image(res, path):
     base = cv2.cvtColor(base, cv2.COLOR_GRAY2BGR)
     zc = np.clip(zmap / max(2 * thr, 1e-6), 0, 1)
     heat = cv2.applyColorMap((zc * 255).astype(np.uint8), cv2.COLORMAP_INFERNO)
-    a = cv2.GaussianBlur((zmap > 0.7 * thr).astype(np.float32), (0, 0), 1.0)[..., None] * 0.8
+    hot = (zmap > 0.7 * thr).astype(np.float32)
+    if S > 420:                                  # Moon: whole field, shown reduced
+        hot = cv2.dilate(hot, np.ones((5, 5), np.uint8))
+    a = cv2.GaussianBlur(hot, (0, 0), 1.0)[..., None] * 0.8
     over = (base * (1 - a) + heat * a).astype(np.uint8)
-    sc = max(1, 420 // S)
-    over = cv2.resize(over, None, fx=sc, fy=sc, interpolation=cv2.INTER_NEAREST)
+    mask = res.get('mask')
+    if mask is not None:                         # search area outlined
+        cs, _h = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL,
+                                  cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(over, cs, -1, (200, 160, 0), max(1, S // 300), cv2.LINE_AA)
+    if S > 420:
+        sc = 420. / S
+        over = cv2.resize(over, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+    else:
+        sc = max(1, 420 // S)
+        over = cv2.resize(over, None, fx=sc, fy=sc, interpolation=cv2.INTER_NEAREST)
     for e in res['events'][:5]:
         x, y = [int(round((v + 0.5) * sc)) for v in e['pos_crop_px']]
-        cv2.circle(over, (x, y), int(3 * res['fwhm'] * sc), (0, 255, 0), 2, cv2.LINE_AA)
+        cv2.circle(over, (x, y), max(8, int(3 * res['fwhm'] * sc)), (0, 255, 0), 2, cv2.LINE_AA)
     H = max(over.shape[0], 420)
     W = 760
     plot = np.full((H, W, 3), 255, np.uint8)
@@ -257,8 +399,10 @@ def save_report(out_tif, res, log=print):
     <name>_impact.json (events, settings, largest z per frame)."""
     base = os.path.splitext(out_tif)[0] + '_impact'
     report_image(res, base + '.png')
-    data = dict(threshold_sigma=res['threshold'], flash_fwhm_px=res['fwhm'] * 2,
-                planet_radius_px=res['radius'] * 2, frames_averaged=res['k'],
+    data = dict(mode=res.get('mode', 'planet'), threshold_sigma=res['threshold'],
+                flash_fwhm_px=res['fwhm'] * 2,
+                planet_radius_px=res['radius'] * 2 if res.get('radius') else None,
+                frames_averaged=res['k'], rejected=res.get('rejected'),
                 window_s=res['window_s'], events=res['events_full'],
                 z_max_per_frame=[round(float(v), 2) for v in res['z_max']],
                 time_s_per_frame=[round(float(v), 4) for v in res['times']])

@@ -1,4 +1,4 @@
-# WarpStacker 0.12.1
+# WarpStacker 0.13.0
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -60,8 +60,9 @@ an orange arrow along the equator shows the direction of rotation (where the clo
 - Moons moving during long recordings are tracked
 - Atmospheric dispersion correction (red/blue against green, sub-pixel, no resampling blur)
 - Optional second pass with the warp corrected stack as reference
-- Optional **impact flash check** (Jupiter / Saturn): searches all frames of the aligned video
-  for short point-like flashes and writes a report image and a JSON file next to the stack
+- Optional **impact flash check**: searches all frames of the aligned video for short
+  point-like flashes on Jupiter / Saturn (planet mode) or on the night side of the Moon
+  (Moon mode, earthshine) and writes a report image and a JSON file next to the stack
 - Parallel on all CPU cores; graphical user interface and command line
 
 ## Download (ready-made programs, no Python needed)
@@ -111,7 +112,7 @@ Command line:
 | `--derot off\|Jupiter\|Saturn\|Mars` | derotation (planet mode) |
 | `--axis`, `--sign auto\|right\|left`, `--tilt` | derotation geometry by hand |
 | `--bayer auto\|RGGB\|…\|Mono`, `--debayer` | colour (auto: Bayer pattern from the SER header / ASIAir file) |
-| `--impacts`, `--impact-sigma 7` | search for impact flashes (planet mode), threshold in sigma |
+| `--impacts`, `--impact-sigma 7` | search for impact flashes (planet and Moon mode), threshold in sigma |
 | `--no-defects`, `--no-moons`, `--no-adc`, `--no-warp`, `--fast` | switch steps off |
 | `-o DIR`, `-p N`, `--lang en\|de\|es` | output folder, processes, language |
 

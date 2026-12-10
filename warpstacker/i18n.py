@@ -500,6 +500,14 @@ DE = {
     'largest significance per frame (sigma) over the time (s)': 'größte Signifikanz pro Frame (Sigma) über die Zeit (s)',
     'search all frames for impact flashes (planet mode)': 'alle Frames nach Impakt-Blitzen durchsuchen (Planetenmodus)',
     'threshold for impact flashes in sigma (default 7)': 'Schwelle für Impakt-Blitze in Sigma (Standard 7)',
+    # 0.13.0 impact check on the Moon
+    'Search for impact flashes': 'Nach Impakt-Blitzen suchen',
+    'Checks ALL frames for short point-like flashes: planet mode on Jupiter / Saturn, Moon mode on the night side (earthshine).\nResult in the log and as <name>_impact.png / .json next to the stack.': 'Prüft ALLE Frames auf kurze punktförmige Blitze: im Planetenmodus auf Jupiter / Saturn, im Mondmodus auf der Nachtseite (Erdschein).\nErgebnis im Protokoll und als <Name>_impact.png / .json neben dem Stack.',
+    'search all frames for impact flashes (planet: Jupiter / Saturn, Moon: night side)': 'alle Frames nach Impakt-Blitzen durchsuchen (Planet: Jupiter / Saturn, Mond: Nachtseite)',
+    'Impact check: no dark (night) side in the image, nothing to search': 'Impakt-Prüfung: keine dunkle (Nacht-)Seite im Bild, nichts zu durchsuchen',
+    'Impact check (Moon): %d frames, dark area %.0f %% of the image, flash size %.1f px, threshold %.1f sigma: %.1f s': 'Impakt-Prüfung (Mond): %d Frames, dunkle Fläche %.0f %% des Bildes, Blitzgröße %.1f px, Schwelle %.1f Sigma: %.1f s',
+    'Impact check: %d candidate(s) sorted out (single pixel %d, longer than %.1f s %d, moving object %d, fixed place on the sensor %d)': 'Impakt-Prüfung: %d Kandidat(en) aussortiert (Einzelpixel %d, länger als %.1f s %d, bewegtes Objekt %d, feste Stelle auf dem Sensor %d)',
+    'IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, at x=%.0f y=%.0f in the frame': 'IMPAKT-BLITZ? Frames %d-%d, Maximum in Frame %d bei %.2f s, %.1f Sigma, bei x=%.0f y=%.0f im Frame',
 }
 
 ES = {
@@ -949,6 +957,14 @@ ES = {
     'largest significance per frame (sigma) over the time (s)': 'significancia máxima por fotograma (sigma) en el tiempo (s)',
     'search all frames for impact flashes (planet mode)': 'buscar destellos de impacto en todos los fotogramas (modo planeta)',
     'threshold for impact flashes in sigma (default 7)': 'umbral para destellos de impacto en sigma (por defecto 7)',
+    # 0.13.0 impact check on the Moon
+    'Search for impact flashes': 'Buscar destellos de impacto',
+    'Checks ALL frames for short point-like flashes: planet mode on Jupiter / Saturn, Moon mode on the night side (earthshine).\nResult in the log and as <name>_impact.png / .json next to the stack.': 'Revisa TODOS los fotogramas en busca de destellos puntuales breves: en modo planeta en Júpiter / Saturno, en modo Luna en el lado nocturno (luz cenicienta).\nResultado en el registro y como <nombre>_impact.png / .json junto al apilado.',
+    'search all frames for impact flashes (planet: Jupiter / Saturn, Moon: night side)': 'buscar destellos de impacto en todos los fotogramas (planeta: Júpiter / Saturno, Luna: lado nocturno)',
+    'Impact check: no dark (night) side in the image, nothing to search': 'Búsqueda de impactos: no hay lado oscuro (nocturno) en la imagen, nada que buscar',
+    'Impact check (Moon): %d frames, dark area %.0f %% of the image, flash size %.1f px, threshold %.1f sigma: %.1f s': 'Búsqueda de impactos (Luna): %d fotogramas, zona oscura %.0f %% de la imagen, tamaño del destello %.1f px, umbral %.1f sigma: %.1f s',
+    'Impact check: %d candidate(s) sorted out (single pixel %d, longer than %.1f s %d, moving object %d, fixed place on the sensor %d)': 'Búsqueda de impactos: %d candidato(s) descartado(s) (píxel aislado %d, más de %.1f s %d, objeto en movimiento %d, lugar fijo del sensor %d)',
+    'IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, at x=%.0f y=%.0f in the frame': '¿DESTELLO DE IMPACTO? fotogramas %d-%d, máximo en el fotograma %d a %.2f s, %.1f sigma, en x=%.0f y=%.0f del fotograma',
 }
 
 TABLES = {'de': DE, 'es': ES}

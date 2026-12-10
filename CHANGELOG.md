@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+- Impact flash check also in **Moon mode**: searches the dark part of the image (night side
+  lit by earthshine, and the sky) at a distance from the lit part and the terminator. Lunar
+  flashes last only 20-200 ms, so one frame above the threshold is enough; sorted out are
+  single pixels (cosmic rays, hot pixels), events longer than 0.5 s (stars), the same place on
+  the sensor in several frames and several flashes at different places within 1.5 s (satellites)
+- The report image shows the searched area outlined; the JSON file names the mode and the
+  number of sorted out candidates
+- GUI: the check box is now "Search for impact flashes" (planet and Moon)
+
 ## 0.12.1
 - Build: the version number is now also read when written with double quotes (the automatic
   build of 0.12.0 stopped at this point, so 0.12.0 has no ready-made programs)

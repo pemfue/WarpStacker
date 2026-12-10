@@ -68,7 +68,7 @@ def main(argv=None):
                    help=_('tilt of the axis towards Earth in degrees, > 0 = upper pole towards us (otherwise automatic from the ephemeris)'))
     a.add_argument('--no-moons', action='store_true', help=_('do not track moons'))
     a.add_argument('--impacts', action='store_true',
-                   help=_('search all frames for impact flashes (planet mode)'))
+                   help=_('search all frames for impact flashes (planet: Jupiter / Saturn, Moon: night side)'))
     a.add_argument('--impact-sigma', type=float, default=7.0,
                    help=_('threshold for impact flashes in sigma (default 7)'))
     a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))

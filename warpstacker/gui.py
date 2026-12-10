@@ -428,10 +428,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
         self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
-        self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes (planet)'))
-        self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes (impacts on '
-                                  'Jupiter / Saturn).\nResult in the log and as <name>_impact.png / '
-                                  '.json next to the stack.'))
+        self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes'))
+        self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes: planet mode on '
+                                  'Jupiter / Saturn, Moon mode on the night side (earthshine).\n'
+                                  'Result in the log and as <name>_impact.png / .json next to the '
+                                  'stack.'))
         self.derot = QtWidgets.QComboBox()
         self.derot.addItems([_('Off'), 'Jupiter', 'Saturn', 'Mars'])
         self.derot.setToolTip(_('Rotate the planet in every frame back to the time of the reference\n(time from file names / frame rate / SER time stamps)'))

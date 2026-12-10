@@ -103,7 +103,7 @@ class Params:
         self.derot_sign = 0              # clouds move in the image: 0 automatic, +1 right, -1 left
         self.derot_tilt = None           # tilt of the axis towards us in degrees, > 0 = upper
                                          # pole visible (None = automatic: ephemeris + test)
-        self.impact_check = False        # planet mode: search all frames for impact flashes
+        self.impact_check = False        # search all frames for impact flashes (planet, Moon)
         self.impact_sigma = 7.0          # detection threshold in sigma
         for k, v in kw.items():
             if not hasattr(self, k):
@@ -437,6 +437,47 @@ def _ref_frame(i):
             return i, out, valid, (2 * fy, 2 * fx)
     out, valid = _derot_half(out, valid, i)
     return i, out, valid, (0., 0.)
+
+
+def _impact_moon(i):
+    """Moon mode: frame i aligned to the canvas (half res), point filtered; sample pass returns
+    the filtered frame, the search pass the largest z and the candidates in the dark area."""
+    from . import impact
+    g = _G['impact_moon']
+    d = _G['shifts'][i]
+    h, w = g['shape']
+    m = _canon(_half_mono(_raw(i), _G['p'].bayer), i)
+    M = np.float32([[1, 0, d[1] / 2], [0, 1, d[0] / 2]])
+    fl = cv2.WARP_INVERSE_MAP
+    a = cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_LINEAR | fl, borderMode=cv2.BORDER_REPLICATE)
+    D = impact.dog(a, g['fwhm'])
+    if g.get('refD') is None:
+        return i, D
+    D -= g['refD']
+    valid = cv2.warpAffine(np.ones(m.shape, np.uint8), M, (w, h), flags=cv2.INTER_NEAREST | fl,
+                           borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    e = int(round(3 * g['fwhm'])) * 2 + 1
+    valid = cv2.erode(valid, np.ones((e, e), np.uint8)) > 0
+    mk = g['mask'] & valid
+    if not mk.any():
+        return i, 0., (0., 0.), []
+    v = D[mk]
+    sd = 1.4826 * float(np.median(np.abs(v[::max(1, v.size // 200000)])))
+    z = D / (max(sd, 1e-6) * g['nm'])
+    z[~mk] = 0
+    zm = float(z.max())
+    yx = np.unravel_index(int(np.argmax(z)), z.shape)
+    cands = []
+    if zm >= g['thr_low']:
+        lm = (z >= g['thr_low']) & (z == cv2.dilate(z, np.ones((5, 5), np.uint8)))
+        ys, xs = np.nonzero(lm)
+        o = np.argsort(-z[ys, xs])[:10]
+        for y, x in zip(ys[o], xs[o]):
+            fx, fy = x + d[1] / 2, y + d[0] / 2          # position in the half res frame
+            cands.append(dict(x=float(x), y=float(y), z=float(z[y, x]), fx=float(2 * fx + 0.5),
+                              fy=float(2 * fy + 0.5),
+                              sharp=impact.peak_sharpness(m, fx, fy)))
+    return i, zm, (float(yx[1]), float(yx[0])), cands
 
 
 # ---- impact flashes: planet cut-outs of all frames -------------------------------------------
@@ -1002,9 +1043,10 @@ class Stacker:
         self.times_info = how
         # impact flashes (planet mode, optional): all usable frames
         self.info['impact'] = None
-        if p.mode == 'planet' and p.impact_check:
+        if p.impact_check:
             try:
-                self.info['impact'] = self._impact_check(ref, np.nonzero(ok)[0], times)
+                check = self._impact_check if p.mode == 'planet' else self._impact_check_moon
+                self.info['impact'] = check(ref, np.nonzero(ok)[0], times)
             except Cancelled:
                 raise
             except Exception as ex:          # never let this break the stack
@@ -1527,6 +1569,91 @@ class Stacker:
         self.progress(stage, 1.)
         self.log(_('%s of %d frames: %.1f s') % (stage, len(sel), time.time() - t))
         return acc, wacc
+
+    def _impact_check_moon(self, ref, idx, times):
+        """Moon mode: flashes on the night side (earthshine) and in the dark sky."""
+        from . import impact
+        t = time.time()
+        stage = _('Impact check')
+        self.progress(stage, 0.)
+        fwhm = impact.MOON_FWHM
+        mask = impact.dark_mask(ref, fwhm)
+        if mask is None:
+            self.log(_('Impact check: no dark (night) side in the image, nothing to search'))
+            return None
+        n = len(idx)
+        thr = float(self.p.impact_sigma)
+        g = dict(shape=ref.shape, fwhm=fwhm, mask=mask, refD=None, thr_low=0.6 * thr)
+        _G['impact_moon'] = g
+        try:
+            sample = [int(idx[j]) for j in impact.subsample(n, 31)]
+            rr = sorted(self._pool_map(_impact_moon, sample, stage + ' 1/2', chunks=1),
+                        key=lambda r: r[0])
+            Ds = np.stack([r[1] for r in rr])
+            del rr
+            refD = np.median(Ds, axis=0).astype(np.float32)
+            R = Ds - refD
+            del Ds
+            sd = np.array([1.4826 * np.median(np.abs(r[mask])) for r in R])
+            R /= np.maximum(sd, 1e-6)[:, None, None]
+            nm = 1.4826 * np.median(np.abs(R), axis=0)
+            del R
+            nm = cv2.GaussianBlur(nm.astype(np.float32), (0, 0), 4 * fwhm)
+            nm = np.maximum(nm, 0.9).astype(np.float32)
+            g.update(refD=refD, nm=nm)
+            _G['impact_moon'] = g
+            rr = self._pool_map(_impact_moon, [int(i) for i in idx], stage + ' 2/2', chunks=8)
+        finally:
+            _G.pop('impact_moon', None)
+        row = {int(i): k for k, i in enumerate(idx)}
+        z_max = np.zeros(n)
+        z_pos = np.zeros((n, 2))
+        cands = []
+        for i, zm, pos, cc in rr:
+            k = row[i]
+            z_max[k], z_pos[k] = zm, pos
+            for c in cc:
+                c['i'] = k
+                cands.append(c)
+        tt = np.asarray(times, dtype=np.float64)[idx]
+        events, rej = impact.group_moon(cands, tt, fwhm, thr)
+        zmap = np.zeros(ref.shape, np.float32)
+        for c in cands:
+            y, x = int(c['y']), int(c['x'])
+            zmap[y, x] = max(zmap[y, x], c['z'])
+        res = dict(mode='moon', z_max=z_max, z_pos=z_pos, events=events, zmap=zmap, ref=ref,
+                   mask=mask, k=1, fwhm=fwhm, window_s=None, threshold=thr, radius=None,
+                   times=tt, rejected=rej)
+        full = []
+        for ev in events:
+            pk = [c for c in cands if c['i'] == ev['peak_frame'] and c['x'] == ev['pos_crop_px'][0]
+                  and c['y'] == ev['pos_crop_px'][1]][0]
+            full.append(dict(ev, video_frame=int(idx[ev['peak_frame']]),
+                             first_video_frame=int(idx[ev['first_frame']]),
+                             last_video_frame=int(idx[ev['last_frame']]),
+                             pos_frame_px=[round(pk['fx'], 1), round(pk['fy'], 1)]))
+        res['events_full'] = full
+        self.log(_('Impact check (Moon): %d frames, dark area %.0f %% of the image, flash size '
+                   '%.1f px, threshold %.1f sigma: %.1f s')
+                 % (n, 100. * mask.mean(), 2 * fwhm, thr, time.time() - t))
+        nrej = sum(rej.values())
+        if nrej:
+            self.log(_('Impact check: %d candidate(s) sorted out (single pixel %d, longer than '
+                       '%.1f s %d, moving object %d, fixed place on the sensor %d)')
+                     % (nrej, rej['sharp'], impact.MOON_MAX_S, rej['long'], rej['moving'],
+                        rej['fixed']))
+        if not full:
+            j = int(np.argmax(z_max)) if n else 0
+            self.log(_('Impact check: no flash found (largest %.1f sigma in frame %d)')
+                     % (float(z_max[j]) if n else 0., int(idx[j]) if n else 0))
+        for ev in full:
+            self.log(_('IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, '
+                       'at x=%.0f y=%.0f in the frame')
+                     % (ev['first_video_frame'], ev['last_video_frame'], ev['video_frame'],
+                        ev['peak_time_s'], ev['z_peak'], ev['pos_frame_px'][0],
+                        ev['pos_frame_px'][1]))
+        self.progress(stage + ' 2/2', 1.)
+        return res
 
     def _impact_check(self, ref, idx, times):
         from . import impact
