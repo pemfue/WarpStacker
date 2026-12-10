@@ -508,6 +508,12 @@ DE = {
     'Impact check (Moon): %d frames, dark area %.0f %% of the image, flash size %.1f px, threshold %.1f sigma: %.1f s': 'Impakt-Prüfung (Mond): %d Frames, dunkle Fläche %.0f %% des Bildes, Blitzgröße %.1f px, Schwelle %.1f Sigma: %.1f s',
     'Impact check: %d candidate(s) sorted out (single pixel %d, longer than %.1f s %d, moving object %d, fixed place on the sensor %d)': 'Impakt-Prüfung: %d Kandidat(en) aussortiert (Einzelpixel %d, länger als %.1f s %d, bewegtes Objekt %d, feste Stelle auf dem Sensor %d)',
     'IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, at x=%.0f y=%.0f in the frame': 'IMPAKT-BLITZ? Frames %d-%d, Maximum in Frame %d bei %.2f s, %.1f Sigma, bei x=%.0f y=%.0f im Frame',
+    # 0.14.0 impact curves / clips
+    'significance at this place (sigma), time from the maximum (s)': 'Signifikanz an dieser Stelle (Sigma), Zeit ab dem Maximum (s)',
+    'brightness against the reference (%)': 'Helligkeit gegenüber der Referenz (%)',
+    'frame %d, %.1f sigma': 'Frame %d, %.1f Sigma',
+    'Impact clip could not be written: %s': 'Impakt-Videoausschnitt konnte nicht geschrieben werden: %s',
+    'Impact check: time curves and video clips: %s': 'Impakt-Prüfung: Zeitkurven und Videoausschnitte: %s',
 }
 
 ES = {
@@ -965,6 +971,12 @@ ES = {
     'Impact check (Moon): %d frames, dark area %.0f %% of the image, flash size %.1f px, threshold %.1f sigma: %.1f s': 'Búsqueda de impactos (Luna): %d fotogramas, zona oscura %.0f %% de la imagen, tamaño del destello %.1f px, umbral %.1f sigma: %.1f s',
     'Impact check: %d candidate(s) sorted out (single pixel %d, longer than %.1f s %d, moving object %d, fixed place on the sensor %d)': 'Búsqueda de impactos: %d candidato(s) descartado(s) (píxel aislado %d, más de %.1f s %d, objeto en movimiento %d, lugar fijo del sensor %d)',
     'IMPACT FLASH? frames %d-%d, maximum in frame %d at %.2f s, %.1f sigma, at x=%.0f y=%.0f in the frame': '¿DESTELLO DE IMPACTO? fotogramas %d-%d, máximo en el fotograma %d a %.2f s, %.1f sigma, en x=%.0f y=%.0f del fotograma',
+    # 0.14.0 impact curves / clips
+    'significance at this place (sigma), time from the maximum (s)': 'significancia en este lugar (sigma), tiempo desde el máximo (s)',
+    'brightness against the reference (%)': 'brillo frente a la referencia (%)',
+    'frame %d, %.1f sigma': 'fotograma %d, %.1f sigma',
+    'Impact clip could not be written: %s': 'No se pudo escribir el fragmento de vídeo del impacto: %s',
+    'Impact check: time curves and video clips: %s': 'Búsqueda de impactos: curvas temporales y fragmentos de vídeo: %s',
 }
 
 TABLES = {'de': DE, 'es': ES}

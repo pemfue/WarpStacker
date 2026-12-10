@@ -141,52 +141,65 @@ def detect_on_aligned(stack, times, radius, fwhm=None, flash_s=0.15, window_s=No
             np.maximum(zmap, z, out=zmap)
             if i % 200 == 0:
                 progress(0.7 + 0.3 * i / n)
+        events = []
+        cur = None
+        for i in range(n):
+            if z_max[i] >= threshold:
+                p = z_pos[i]
+                if cur and i - cur['last'] <= 2 and np.hypot(*(p - cur['pos'])) <= 3 * fwhm:
+                    cur['last'] = i
+                    cur['frames'].append(i)
+                    if z_max[i] > cur['z']:
+                        cur.update(z=z_max[i], peak=i, pos=p.copy())
+                else:
+                    if cur:
+                        events.append(cur)
+                    cur = dict(first=i, last=i, frames=[i], z=z_max[i], peak=i, pos=p.copy())
+        if cur:
+            events.append(cur)
+        out = []
+        for e in events:
+            if len(e['frames']) < min_frames:
+                continue
+            px, py = e['pos']
+            out.append(dict(first_frame=int(max(0, e['first'] - k + 1)), last_frame=int(e['last']),
+                            peak_frame=int(e['peak']), peak_time_s=float(times[e['peak']]),
+                            z_peak=float(e['z']),
+                            pos_rel_radius=[float((px - c) / radius), float((py - c) / radius)],
+                            pos_crop_px=[float(px), float(py)], n_frames_over=len(e['frames'])))
+        # one flash that dipped below the threshold for a moment: merge
+        merged = []
+        for e in out:
+            m = merged[-1] if merged else None
+            if m and e['first_frame'] <= m['last_frame'] + k and \
+                    math.hypot(e['pos_crop_px'][0] - m['pos_crop_px'][0],
+                               e['pos_crop_px'][1] - m['pos_crop_px'][1]) <= 3 * fwhm:
+                m['last_frame'] = e['last_frame']
+                m['n_frames_over'] += e['n_frames_over']
+                if e['z_peak'] > m['z_peak']:
+                    for key in ('peak_frame', 'peak_time_s', 'z_peak', 'pos_rel_radius', 'pos_crop_px'):
+                        m[key] = e[key]
+            else:
+                merged.append(e)
+        out = merged
+        out.sort(key=lambda e: -e['z_peak'])
+        # time course at the place of every event: significance and brightness change
+        for e in out[:MAX_CURVES]:
+            px, py = int(round(e['pos_crop_px'][0])), int(round(e['pos_crop_px'][1]))
+            y0, y1, x0, x1 = max(py - 1, 0), py + 2, max(px - 1, 0), px + 2
+            b0, b1, a0, a1 = max(py - 2, 0), py + 3, max(px - 2, 0), px + 3
+            cz, cb = [], []
+            for i in range(n):
+                zz = (T[i][y0:y1, x0:x1] - med[y0:y1, x0:x1]) / noise[y0:y1, x0:x1]
+                cz.append(round(float(zz.max()), 2))
+                rf = ref_for(i)[b0:b1, a0:a1]
+                st = stack[i][b0:b1, a0:a1] * gains[i]
+                cb.append(round(float((st - rf).mean() / max(float(rf.mean()), 1e-6) * 100.), 2))
+            e['curve_z'], e['curve_bright_pct'] = cz, cb
         del D, T
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    events = []
-    cur = None
-    for i in range(n):
-        if z_max[i] >= threshold:
-            p = z_pos[i]
-            if cur and i - cur['last'] <= 2 and np.hypot(*(p - cur['pos'])) <= 3 * fwhm:
-                cur['last'] = i
-                cur['frames'].append(i)
-                if z_max[i] > cur['z']:
-                    cur.update(z=z_max[i], peak=i, pos=p.copy())
-            else:
-                if cur:
-                    events.append(cur)
-                cur = dict(first=i, last=i, frames=[i], z=z_max[i], peak=i, pos=p.copy())
-    if cur:
-        events.append(cur)
-    out = []
-    for e in events:
-        if len(e['frames']) < min_frames:
-            continue
-        px, py = e['pos']
-        out.append(dict(first_frame=int(max(0, e['first'] - k + 1)), last_frame=int(e['last']),
-                        peak_frame=int(e['peak']), peak_time_s=float(times[e['peak']]),
-                        z_peak=float(e['z']),
-                        pos_rel_radius=[float((px - c) / radius), float((py - c) / radius)],
-                        pos_crop_px=[float(px), float(py)], n_frames_over=len(e['frames'])))
-    # one flash that dipped below the threshold for a moment: merge
-    merged = []
-    for e in out:
-        m = merged[-1] if merged else None
-        if m and e['first_frame'] <= m['last_frame'] + k and \
-                math.hypot(e['pos_crop_px'][0] - m['pos_crop_px'][0],
-                           e['pos_crop_px'][1] - m['pos_crop_px'][1]) <= 3 * fwhm:
-            m['last_frame'] = e['last_frame']
-            m['n_frames_over'] += e['n_frames_over']
-            if e['z_peak'] > m['z_peak']:
-                for key in ('peak_frame', 'peak_time_s', 'z_peak', 'pos_rel_radius', 'pos_crop_px'):
-                    m[key] = e[key]
-        else:
-            merged.append(e)
-    out = merged
-    out.sort(key=lambda e: -e['z_peak'])
     return dict(z_max=z_max, z_pos=z_pos, events=out, zmap=zmap, ref=ref_all, k=k, fwhm=fwhm,
                 window_s=window_s if refs is not None else None, threshold=threshold,
                 radius=radius, times=np.asarray(times, dtype=np.float64))
@@ -196,6 +209,8 @@ def detect_on_aligned(stack, times, radius, fwhm=None, flash_s=0.15, window_s=No
 # Moon: flashes on the night side (earthshine). Frames are processed one by one (whole field),
 # the reference is the median of a sample of aligned frames, the noise is measured per frame in
 # the dark area and corrected by a map of the local variability.
+MAX_CURVES = 10          # time curves / clips for at most this many events
+CURVE_S = 2.0            # Moon curves and video clips: +- this many seconds around the peak
 MOON_FWHM = 2.5          # flash size at half resolution (px), about 1" seeing at 0.18"/px
 MOON_MAX_S = 0.5         # lunar flashes last 20-200 ms: longer events are stars / artefacts
 MOON_SHARP = 0.15        # neighbours / peak below this: single pixel (cosmic ray, hot pixel)
@@ -394,18 +409,238 @@ def report_image(res, path):
     cv2.imwrite(path, np.hstack([over, plot]))
 
 
-def save_report(out_tif, res, log=print):
-    """Next to the stacked TIFF: <name>_impact.png (detection image + curve) and
-    <name>_impact.json (events, settings, largest z per frame)."""
+def _panel(img, x0, y0, w, h, t, v, color, title, hline=None, vline=None):
+    """Small line plot drawn with OpenCV into img (BGR) at (x0, y0, w, h)."""
+    ml, mb, mt = 48, 22, 22
+    X0, Y0, W, H = x0 + ml, y0 + mt, w - ml - 10, h - mt - mb
+    v = np.asarray(v, float)
+    t = np.asarray(t, float)
+    lo, hi = float(np.min(v)), float(np.max(v))
+    if hline is not None:
+        lo, hi = min(lo, hline), max(hi, hline * 1.15)
+    if hi - lo < 1e-6:
+        hi = lo + 1.
+    pad = 0.06 * (hi - lo)
+    lo, hi = lo - pad, hi + pad
+    t0, t1 = float(t[0]), float(t[-1]) if len(t) > 1 else float(t[0]) + 1.
+
+    def X(tt):
+        return int(X0 + (tt - t0) / max(t1 - t0, 1e-9) * W)
+
+    def Y(vv):
+        return int(Y0 + H - (vv - lo) / (hi - lo) * H)
+    cv2.rectangle(img, (X0, Y0), (X0 + W, Y0 + H), (180, 180, 180), 1)
+    step = 10 ** math.floor(math.log10(max((hi - lo) / 4, 1e-9)))
+    for m in (1, 2, 5, 10):
+        if (hi - lo) / (step * m) <= 6:
+            step *= m
+            break
+    g = math.ceil(lo / step) * step
+    while g <= hi:
+        cv2.line(img, (X0, Y(g)), (X0 + W, Y(g)), (232, 232, 232), 1)
+        cv2.putText(img, '%g' % round(g, 6), (x0 + 4, Y(g) + 4), cv2.FONT_HERSHEY_SIMPLEX, 0.38,
+                    (90, 90, 90), 1, cv2.LINE_AA)
+        g += step
+    if vline is not None:
+        cv2.line(img, (X(vline), Y0), (X(vline), Y0 + H), (200, 200, 200), 1)
+    if hline is not None:
+        cv2.line(img, (X0, Y(hline)), (X0 + W, Y(hline)), (43, 57, 192), 1, cv2.LINE_AA)
+    pts = np.array([[X(a), Y(b)] for a, b in zip(t, v)], np.int32)
+    if len(pts) > 1:
+        cv2.polylines(img, [pts], False, color, 1, cv2.LINE_AA)
+    cv2.putText(img, _ascii(title), (X0, y0 + 15), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (40, 40, 40), 1,
+                cv2.LINE_AA)
+    cv2.putText(img, '%+.1f s' % t0, (X0 - 10, Y0 + H + 16), cv2.FONT_HERSHEY_SIMPLEX, 0.38,
+                (90, 90, 90), 1, cv2.LINE_AA)
+    cv2.putText(img, '%+.1f s' % t1, (X0 + W - 40, Y0 + H + 16), cv2.FONT_HERSHEY_SIMPLEX, 0.38,
+                (90, 90, 90), 1, cv2.LINE_AA)
+
+
+def curve_image(res, ev, path):
+    """Time course at the place of one event, +-CURVE_S around the peak: significance (top) and
+    brightness change against the reference in % (bottom)."""
+    times = np.asarray(res['times'], float)
+    rows = ev.get('curve_rows')
+    if rows is None:
+        rows = list(range(len(times)))
+    t = times[rows] - ev['peak_time_s']
+    z = np.asarray(ev['curve_z'], float)
+    b = np.asarray(ev['curve_bright_pct'], float)
+    sel = np.abs(t) <= CURVE_S
+    t, z, b = t[sel], z[sel], b[sel]
+    if len(t) < 2:
+        return False
+    W, H = 760, 460
+    img = np.full((H, W, 3), 255, np.uint8)
+    _panel(img, 0, 0, W, H // 2, t, z, (168, 95, 31),
+           (_('frame %d, %.1f sigma') % (ev.get('video_frame', ev['peak_frame']), ev['z_peak']))
+           + ' - ' + _('significance at this place (sigma), time from the maximum (s)'),
+           hline=res['threshold'], vline=0.)
+    k = max(1, int(res.get('k') or 1))
+    bs = np.convolve(b, np.ones(k) / k, mode='same') if k > 1 and len(b) > k else b
+    _panel(img, 0, H // 2, W, H // 2, t, b, (200, 200, 200),
+           _('brightness against the reference (%)'), vline=0.)
+    _panel_overlay = bs
+    # smoothed brightness on top (same scale)
+    lo, hi = float(np.min(b)), float(np.max(b))
+    if hi - lo > 1e-6:
+        pad = 0.06 * (hi - lo)
+        lo, hi = lo - pad, hi + pad
+        X0, Y0, Wp, Hp = 48, H // 2 + 22, W - 48 - 10, H // 2 - 44
+        pts = np.array([[int(X0 + (a - t[0]) / max(t[-1] - t[0], 1e-9) * Wp),
+                         int(Y0 + Hp - (c - lo) / (hi - lo) * Hp)] for a, c in zip(t, _panel_overlay)],
+                       np.int32)
+        cv2.polylines(img, [pts], False, (31, 120, 230), 2, cv2.LINE_AA)
+    cv2.imwrite(path, img)
+    return True
+
+
+def _avi_y800(path, frames, usec):
+    """Minimal uncompressed AVI (Y800, 8 bit, top-down) as written by ASIAir."""
+    import struct
+    h, w = frames[0].shape
+    n = len(frames)
+    fsz = w * h
+    pad = fsz & 1
+
+    def chunk(cid, data):
+        return cid + struct.pack('<I', len(data)) + data + (b'\0' if len(data) & 1 else b'')
+    avih = struct.pack('<14I', int(usec), int(fsz * 1e6 / max(usec, 1)), 0, 0x10, n, 0, 1, fsz,
+                       w, h, 0, 0, 0, 0)
+    strh = b'vids' + b'Y800' + struct.pack('<IHHIIIIIIiI4h', 0, 0, 0, 0, int(usec), 1000000, 0, n,
+                                           fsz, -1, 0, 0, 0, w, h)
+    strf = struct.pack('<IiiHH4sIiiII', 40, w, h, 1, 8, b'Y800', fsz, 0, 0, 0, 0)
+    strl = b'LIST' + struct.pack('<I', 4 + len(chunk(b'strh', strh)) + len(chunk(b'strf', strf))) \
+        + b'strl' + chunk(b'strh', strh) + chunk(b'strf', strf)
+    hdrl_body = b'hdrl' + chunk(b'avih', avih) + strl
+    hdrl = b'LIST' + struct.pack('<I', len(hdrl_body)) + hdrl_body
+    movi_size = 4 + n * (8 + fsz + pad)
+    idx = b''.join(struct.pack('<4sIII', b'00db', 0x10, 4 + k * (8 + fsz + pad), fsz)
+                   for k in range(n))
+    riff_size = 4 + len(hdrl) + 8 + movi_size + 8 + len(idx)
+    with open(path, 'wb') as f:
+        f.write(b'RIFF' + struct.pack('<I', riff_size) + b'AVI ' + hdrl)
+        f.write(b'LIST' + struct.pack('<I', movi_size) + b'movi')
+        for fr in frames:
+            f.write(b'00db' + struct.pack('<I', fsz) + np.ascontiguousarray(fr, np.uint8).tobytes())
+            if pad:
+                f.write(b'\0')
+        f.write(b'idx1' + struct.pack('<I', len(idx)) + idx)
+
+
+def _ser(path, frames, bayer, times=None):
+    """SER file (8 / 16 bit, mono or Bayer; colour frames as BGR)."""
+    import struct
+    f0 = frames[0]
+    h, w = f0.shape[:2]
+    depth = 8 if f0.dtype == np.uint8 else 16
+    cid = {'RGGB': 8, 'GRBG': 9, 'GBRG': 10, 'BGGR': 11}.get(bayer, 0)
+    if f0.ndim == 3:
+        cid = 101
+    hdr = bytearray(178)
+    hdr[:14] = b'LUCAM-RECORDER'
+    struct.pack_into('<7i', hdr, 14, 0, cid, 0, w, h, depth, len(frames))
+    with open(path, 'wb') as f:
+        f.write(hdr)
+        for fr in frames:
+            f.write(np.ascontiguousarray(fr).astype(np.uint8 if depth == 8 else '<u2').tobytes())
+        if times is not None:
+            f.write((np.asarray(times, float) * 1e7 + 621355968000000000).astype('<u8').tobytes())
+
+
+def write_clip(video, res, ev, base, bayer):
+    """Short video around one event (+-CURVE_S), cut from the ORIGINAL raw frames around the
+    event, following the alignment so that the place stays in the middle. 8 bit mono / Bayer ->
+    AVI (Y800, like ASIAir), otherwise SER. Returns the file name or None."""
+    shifts = res.get('shifts')
+    if shifts is None or video is None:
+        return None
+    times_all = res.get('times_video')
+    N = video.number
+    pk = int(ev['video_frame'])
+    fps_dt = float(np.median(np.diff(res['times']))) if len(res['times']) > 1 else 0.02
+    nwin = int(round(CURVE_S / max(fps_dt, 1e-4)))
+    lo, hi = max(0, pk - nwin), min(N - 1, pk + nwin)
+    if res.get('radius'):
+        size = int(np.clip(2.6 * 2 * res['radius'], 128, 512))
+    else:
+        size = 256
+    size -= size % 2
+    ok = res.get('ok')
+    cxp, cyp = ev['pos_frame_px']
+    dpk = shifts[pk]
+    frames, last = [], dpk
+    for i in range(lo, hi + 1):
+        d = shifts[i] if ok is None or ok[i] else last
+        last = d
+        cx = cxp + (d[1] - dpk[1])
+        cy = cyp + (d[0] - dpk[0])
+        x0 = int(round(cx - size / 2))
+        y0 = int(round(cy - size / 2))
+        x0 -= x0 % 2
+        y0 -= y0 % 2
+        raw = video.frame(i)
+        H, W = raw.shape[:2]
+        out = np.zeros((size, size) + raw.shape[2:], raw.dtype)
+        sx0, sy0 = max(x0, 0), max(y0, 0)
+        sx1, sy1 = min(x0 + size, W), min(y0 + size, H)
+        if sx1 > sx0 and sy1 > sy0:
+            out[sy0 - y0:sy1 - y0, sx0 - x0:sx1 - x0] = raw[sy0:sy1, sx0:sx1]
+        frames.append(out)
+    if not frames:
+        return None
+    tag = '_f%d' % pk
+    if frames[0].dtype == np.uint8 and frames[0].ndim == 2:
+        name = base + tag + '.avi'
+        _avi_y800(name, frames, fps_dt * 1e6)
+    else:
+        name = base + tag + '.ser'
+        _ser(name, frames, bayer)
+    return name
+
+
+def save_report(out_tif, res, log=print, video=None):
+    """Next to the stacked TIFF: <name>_impact.png (detection image + curve),
+    <name>_impact.json (events, settings, largest z per frame) and for every event (at most
+    MAX_CURVES) a time curve <name>_impact_<k>.png and a short video clip of the raw frames."""
     base = os.path.splitext(out_tif)[0] + '_impact'
     report_image(res, base + '.png')
+    evs = res.get('events_full') or []
+    files = []
+    for k, ev in enumerate(evs[:MAX_CURVES], 1):
+        src = res['events'][k - 1] if k - 1 < len(res['events']) else {}
+        for key in ('curve_z', 'curve_bright_pct', 'curve_rows'):
+            if key in src and key not in ev:
+                ev[key] = src[key]
+        if 'curve_z' in ev and curve_image(res, ev, base + '_%d.png' % k):
+            ev['curve_png'] = os.path.basename(base + '_%d.png' % k)
+            files.append(ev['curve_png'])
+        try:
+            clip = write_clip(video, res, ev, base + '_%d' % k, res.get('bayer'))
+        except Exception as ex:                     # a clip must never break the report
+            clip = None
+            log(_('Impact clip could not be written: %s') % ex)
+        if clip:
+            ev['clip'] = os.path.basename(clip)
+            files.append(ev['clip'])
+    times = np.asarray(res['times'], float)
+    clean = []
+    for ev in evs:
+        e = dict(ev)
+        rows = e.pop('curve_rows', None)
+        if 'curve_z' in e:
+            tr = times[rows] if rows is not None else times
+            e['curve_time_s'] = [round(float(v), 4) for v in tr]
+        clean.append(e)
     data = dict(mode=res.get('mode', 'planet'), threshold_sigma=res['threshold'],
                 flash_fwhm_px=res['fwhm'] * 2,
                 planet_radius_px=res['radius'] * 2 if res.get('radius') else None,
                 frames_averaged=res['k'], rejected=res.get('rejected'),
-                window_s=res['window_s'], events=res['events_full'],
+                window_s=res['window_s'], geo_note=res.get('geo_note'), events=clean,
                 z_max_per_frame=[round(float(v), 2) for v in res['z_max']],
                 time_s_per_frame=[round(float(v), 4) for v in res['times']])
     with open(base + '.json', 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=1, default=float)
     log(_('Impact check saved: %s.png / .json') % base)
+    if files:
+        log(_('Impact check: time curves and video clips: %s') % ', '.join(files))

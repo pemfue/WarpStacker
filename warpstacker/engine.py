@@ -439,9 +439,9 @@ def _ref_frame(i):
     return i, out, valid, (0., 0.)
 
 
-def _impact_moon(i):
-    """Moon mode: frame i aligned to the canvas (half res), point filtered; sample pass returns
-    the filtered frame, the search pass the largest z and the candidates in the dark area."""
+def _moon_frame(i):
+    """Frame i aligned to the canvas (half res): raw half res frame m, aligned frame a, point
+    filtered difference D (None in the sample pass), search area mk, noise sd, shift d."""
     from . import impact
     g = _G['impact_moon']
     d = _G['shifts'][i]
@@ -452,18 +452,31 @@ def _impact_moon(i):
     a = cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_LINEAR | fl, borderMode=cv2.BORDER_REPLICATE)
     D = impact.dog(a, g['fwhm'])
     if g.get('refD') is None:
-        return i, D
+        return m, a, D, None, None, d
     D -= g['refD']
     valid = cv2.warpAffine(np.ones(m.shape, np.uint8), M, (w, h), flags=cv2.INTER_NEAREST | fl,
                            borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     e = int(round(3 * g['fwhm'])) * 2 + 1
     valid = cv2.erode(valid, np.ones((e, e), np.uint8)) > 0
     mk = g['mask'] & valid
+    sd = 1.
+    if mk.any():
+        v = D[mk]
+        sd = max(1.4826 * float(np.median(np.abs(v[::max(1, v.size // 200000)]))), 1e-6)
+    return m, a, D, mk, sd, d
+
+
+def _impact_moon(i):
+    """Moon mode: sample pass returns the filtered frame, the search pass the largest z and the
+    candidates in the dark area."""
+    from . import impact
+    g = _G['impact_moon']
+    m, a, D, mk, sd, d = _moon_frame(i)
+    if mk is None:
+        return i, D, a
     if not mk.any():
         return i, 0., (0., 0.), []
-    v = D[mk]
-    sd = 1.4826 * float(np.median(np.abs(v[::max(1, v.size // 200000)])))
-    z = D / (max(sd, 1e-6) * g['nm'])
+    z = D / (sd * g['nm'])
     z[~mk] = 0
     zm = float(z.max())
     yx = np.unravel_index(int(np.argmax(z)), z.shape)
@@ -478,6 +491,20 @@ def _impact_moon(i):
                               fy=float(2 * fy + 0.5),
                               sharp=impact.peak_sharpness(m, fx, fy)))
     return i, zm, (float(yx[1]), float(yx[0])), cands
+
+
+def _impact_moon_probe(i):
+    """Moon mode: significance and brightness change at the event places in frame i."""
+    g = _G['impact_moon']
+    m, a, D, mk, sd, d = _moon_frame(i)
+    out = []
+    for x, y in g['probe']:
+        x, y = int(round(x)), int(round(y))
+        zz = D[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2] / (sd * g['nm'][y, x])
+        rf = g['refA'][max(y - 2, 0):y + 3, max(x - 2, 0):x + 3]
+        aa = a[max(y - 2, 0):y + 3, max(x - 2, 0):x + 3]
+        out.append((float(zz.max()), float((aa - rf).mean() / max(float(rf.mean()), 1.) * 100.)))
+    return i, out
 
 
 # ---- impact flashes: planet cut-outs of all frames -------------------------------------------
@@ -1059,6 +1086,11 @@ class Stacker:
             if r2 is not None:
                 ref = r2
             self.reference = ref
+        if self.info.get('impact'):
+            try:
+                self._impact_extras(self.info['impact'], times)
+            except Exception as ex:
+                self.log(_('Impact check failed: %s') % ex)
         self._check()
 
         # moons (planet mode)
@@ -1570,6 +1602,82 @@ class Stacker:
         self.log(_('%s of %d frames: %.1f s') % (stage, len(sel), time.time() - t))
         return acc, wacc
 
+    def _impact_extras(self, res, times):
+        """Data for the report: shifts of all frames (video clips), start time, and the place
+        of every event on the planet (with derotation: latitude and distance from the central
+        meridian), so that events from several videos can be compared."""
+        import datetime
+        from . import derotation
+        from .video import read_sidecar, start_time_from_name
+        res['shifts'] = np.asarray(_G['shifts'], np.float32).copy()
+        res['ok'] = np.asarray(self.info.get('ok'), bool).copy()
+        res['bayer'] = self.p.bayer
+        sc = read_sidecar(self.path)
+        t0, src = (sc['start'], sc['file']) if sc and 'start' in sc \
+            else (start_time_from_name(self.path), 'file name')
+        for ev in res.get('events_full', []):
+            if t0 is not None:
+                t = t0 + float(times[ev['video_frame']])
+                ev['time_utc'] = datetime.datetime.fromtimestamp(
+                    t, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z'
+                ev['time_source'] = src
+        if res.get('mode') == 'moon' or self.p.derotate not in ('Jupiter', 'Saturn', 'Mars'):
+            return
+        geom = self.info.get('derot_geom')
+        d = self.info.get('derotation') or {}
+        if geom is not None:
+            g = geom.scaled(2.)                   # half resolution canvas
+        else:                                     # derotation not needed (short recording)
+            g = derotation.estimate(self.reference, self.p.derotate, self.p.derot_axis, 0.)
+        sign = d.get('sign')
+        if not sign and self.p.derot_sign:       # direction given by hand (right / left)
+            sign = (1. if self.p.derot_sign > 0 else -1.) * derotation.image_sign(g)
+        cb, sb = math.cos(g.b), math.sin(g.b)
+        if sign:
+            m = sign * g.e                        # direction of motion of the clouds (front)
+            pole = np.array([m[1], -m[0]])        # turned 90 deg counter-clockwise on screen
+            res['geo_reference'] = 'rotation'
+        else:                                     # direction unknown: image directions
+            sign = 1. if derotation.image_sign(g) > 0 else -1.
+            pole = np.array([0., -1.])            # upper pole of the image
+            res['geo_reference'] = 'image'
+        up = 1. if float(np.dot(pole, g.a)) > 0 else -1.
+        for ev in res.get('events_full', []):
+            px, py = ev['pos_canvas_half']
+            du, dv = px - g.cx, py - g.cy
+            u = du * g.e[0] + dv * g.e[1]
+            v = du * g.a[0] + dv * g.a[1]
+            x = u / g.re
+            if abs(x) >= 1:
+                continue
+            s_ = math.sqrt(1 - x * x)
+            R = math.hypot(g.rp * cb, g.re * sb)
+            dl = math.atan2(g.re * sb, g.rp * cb)
+            q = max(-1., min(1., v / (s_ * R)))
+            best = None
+            for ph in (math.acos(q) - dl, -math.acos(q) - dl):
+                y, z = s_ * math.cos(ph), s_ * math.sin(ph)
+                zz = g.rp * y * sb + g.re * z * cb
+                if best is None or zz > best[2]:
+                    best = (y, z, zz)
+            y, z, _zz = best
+            lat = math.degrees(math.atan2(g.rp * y, g.re * math.hypot(x, z))) * up
+            lon = math.degrees(math.atan2(x, z)) * sign
+            ev['latitude_deg'] = round(lat, 1)
+            ev['cm_offset_deg'] = round(lon, 1)
+        if res['geo_reference'] == 'rotation':
+            res['geo_note'] = (
+                'latitude_deg: planetocentric, positive towards the pole around which the planet '
+                'turns counter-clockwise in the image (= north without a mirror / with an even '
+                'number of mirrors, south with a star diagonal). cm_offset_deg: distance from '
+                'the central meridian at the time of the flash, positive in the direction the '
+                'clouds move; system longitude (west) = CM(time_utc) - cm_offset_deg.')
+        else:
+            res['geo_note'] = (
+                'direction of rotation unknown (recording too short; set "Direction" to get '
+                'north / longitudes): latitude_deg positive towards the UPPER pole of the image, '
+                'cm_offset_deg positive towards the right (with a horizontal axis: downwards).')
+
     def _impact_check_moon(self, ref, idx, times):
         """Moon mode: flashes on the night side (earthshine) and in the dark sky."""
         from . import impact
@@ -1590,6 +1698,7 @@ class Stacker:
             rr = sorted(self._pool_map(_impact_moon, sample, stage + ' 1/2', chunks=1),
                         key=lambda r: r[0])
             Ds = np.stack([r[1] for r in rr])
+            refA = np.median(np.stack([r[2] for r in rr]), axis=0).astype(np.float32)
             del rr
             refD = np.median(Ds, axis=0).astype(np.float32)
             R = Ds - refD
@@ -1600,23 +1709,40 @@ class Stacker:
             del R
             nm = cv2.GaussianBlur(nm.astype(np.float32), (0, 0), 4 * fwhm)
             nm = np.maximum(nm, 0.9).astype(np.float32)
-            g.update(refD=refD, nm=nm)
+            g.update(refD=refD, nm=nm, refA=refA)
             _G['impact_moon'] = g
             rr = self._pool_map(_impact_moon, [int(i) for i in idx], stage + ' 2/2', chunks=8)
+            row = {int(i): k for k, i in enumerate(idx)}
+            z_max = np.zeros(n)
+            z_pos = np.zeros((n, 2))
+            cands = []
+            for i, zm, pos, cc in rr:
+                k = row[i]
+                z_max[k], z_pos[k] = zm, pos
+                for c in cc:
+                    c['i'] = k
+                    cands.append(c)
+            tt = np.asarray(times, dtype=np.float64)[idx]
+            events, rej = impact.group_moon(cands, tt, fwhm, thr)
+            # time course at the event places, +-2 s around each event
+            evs = events[:impact.MAX_CURVES]
+            if evs:
+                rows = set()
+                for ev in evs:
+                    sel = np.nonzero(np.abs(tt - ev['peak_time_s']) <= impact.CURVE_S)[0]
+                    rows.update(int(r) for r in sel)
+                rows = sorted(rows)
+                g['probe'] = [tuple(ev['pos_crop_px']) for ev in evs]
+                _G['impact_moon'] = g
+                pr = dict(self._pool_map(_impact_moon_probe, [int(idx[r]) for r in rows],
+                                         stage, chunks=4))
+                for j, ev in enumerate(evs):
+                    sel = [r for r in rows if abs(tt[r] - ev['peak_time_s']) <= impact.CURVE_S]
+                    ev['curve_rows'] = sel
+                    ev['curve_z'] = [round(pr[int(idx[r])][j][0], 2) for r in sel]
+                    ev['curve_bright_pct'] = [round(pr[int(idx[r])][j][1], 2) for r in sel]
         finally:
             _G.pop('impact_moon', None)
-        row = {int(i): k for k, i in enumerate(idx)}
-        z_max = np.zeros(n)
-        z_pos = np.zeros((n, 2))
-        cands = []
-        for i, zm, pos, cc in rr:
-            k = row[i]
-            z_max[k], z_pos[k] = zm, pos
-            for c in cc:
-                c['i'] = k
-                cands.append(c)
-        tt = np.asarray(times, dtype=np.float64)[idx]
-        events, rej = impact.group_moon(cands, tt, fwhm, thr)
         zmap = np.zeros(ref.shape, np.float32)
         for c in cands:
             y, x = int(c['y']), int(c['x'])
@@ -1715,7 +1841,9 @@ class Stacker:
             py = cy - c + ev['pos_crop_px'][1] + d[0] / 2
             full.append(dict(ev, video_frame=i, first_video_frame=int(idx[ev['first_frame']]),
                              last_video_frame=int(idx[ev['last_frame']]),
-                             pos_frame_px=[round(float(2 * px + 0.5), 1), round(float(2 * py + 0.5), 1)]))
+                             pos_frame_px=[round(float(2 * px + 0.5), 1), round(float(2 * py + 0.5), 1)],
+                             pos_canvas_half=[float(cx - c + ev['pos_crop_px'][0]),
+                                              float(cy - c + ev['pos_crop_px'][1])]))
         res['events_full'] = full
         self.log(_('Impact check: %d frames, flash size %.1f px, averaged over %d frames%s, '
                    'threshold %.1f sigma: %.1f s')

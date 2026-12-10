@@ -1,4 +1,4 @@
-# WarpStacker 0.13.1
+# WarpStacker 0.14.0
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -62,7 +62,8 @@ an orange arrow along the equator shows the direction of rotation (where the clo
 - Optional second pass with the warp corrected stack as reference
 - Optional **impact flash check**: searches all frames of the aligned video for short
   point-like flashes on Jupiter / Saturn (planet mode) or on the night side of the Moon
-  (Moon mode, earthshine) and writes a report image and a JSON file next to the stack
+  (Moon mode, earthshine) and writes a report image, a JSON file and for every candidate a time
+  curve and a short raw video clip next to the stack
 - Parallel on all CPU cores; graphical user interface and command line
 
 ## Download (ready-made programs, no Python needed)

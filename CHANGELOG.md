@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0
+- Impact check: for every event (up to 10) a **time curve** `<name>_impact_<k>.png`
+  (significance and brightness change at that place, +-2 s around the maximum) and a short
+  **video clip** of the original raw frames around the place (+-2 s, following the alignment;
+  8 bit as AVI like ASIAir, otherwise SER), e.g. `<name>_impact_1_f1253.avi`
+- JSON: time curves per event, time of the flash (UTC, from the settings file or the file name)
+  and, with derotation set to a planet, the **place on the planet** (planetocentric latitude and
+  distance from the central meridian) so that candidates from several videos can be compared
+
 ## 0.13.1
 - User interface: the settings are in a scroll area, so the "Stack" button and the progress bar
   always stay visible on smaller screens or with a task bar / panel at the bottom; more compact

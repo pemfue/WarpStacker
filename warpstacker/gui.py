@@ -367,7 +367,8 @@ class Worker(QtCore.QObject):
                 if self.stacker.info.get('impact'):
                     from .impact import save_report
                     try:
-                        save_report(out, self.stacker.info['impact'], log=self.log.emit)
+                        save_report(out, self.stacker.info['impact'], log=self.log.emit,
+                                    video=self.stacker.video)
                     except Exception as ex:
                         self.log.emit(_('Impact report could not be saved: %s') % ex)
                 self.stacked.emit(img, self.stacker.reference, self.stacker.info, out)

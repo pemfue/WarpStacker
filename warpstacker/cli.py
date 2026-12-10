@@ -101,7 +101,7 @@ def main(argv=None):
         if s.info.get('impact'):
             from .impact import save_report
             try:
-                save_report(out, s.info['impact'], log=print)
+                save_report(out, s.info['impact'], log=print, video=s.video)
             except Exception as ex:
                 print(_('Impact report could not be saved: %s') % ex)
 
