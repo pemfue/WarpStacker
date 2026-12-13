@@ -1064,7 +1064,7 @@ class Stacker:
         # d_i maps canvas -> frame: frame_i(x + d_i) ~ ref(x); with canvas = ref shifted by o:
         # canvas(x) = ref(x + o)  ->  frame_i(x + o + d_i)
         shifts = np.stack([dy + oy, dx + ox], 1)
-        self.info.update(n_frames=N, n_valid=len(cand), n_stack=nsel, best=best,
+        self.info.update(gust=gust, n_frames=N, n_valid=len(cand), n_stack=nsel, best=best,
                          quality=q, ok=ok, dy=dy, dx=dx, ncc=ncc)
 
         # local selection weights per region (tile grid in canvas coordinates)

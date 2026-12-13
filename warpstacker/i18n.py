@@ -190,8 +190,6 @@ DE = {
         'Erstes Bild: Achse %.1f°%s, Radius %.0f px\n%s',
     'Frame':
         'Bild',
-    'Frame offset (pixels), ±%.0f px; red = rejected':
-        'Bildversatz (Pixel), ±%.0f px; rot = verworfen',
     'Frame size':
         'Bildgröße',
     'Free software under the GNU General Public License v3 or later. Without any warranty.<br>Uses PyQt (GPL v3), Qt (LGPL v3), OpenCV (Apache 2.0) and NumPy (BSD).':
@@ -505,6 +503,7 @@ DE = {
     'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch, Planet %.0f px)',
     'region size in px for --local (default: automatic)': 'Regionsgröße in px für --local (Standard: automatisch)',
     'Wind gusts: %d frames rejected (more than %.0f px away from the position of the neighbouring frames)': 'Windstöße: %d Bilder verworfen (mehr als %.0f px von der Position der Nachbarbilder entfernt)',
+    'Frame offset (pixels), ±%.0f px; red = rejected, orange = wind gust': 'Bildversatz (Pixel), ±%.0f px; rot = verworfen, orange = Windstoß',
     'Minimum overlap': 'Mindest-Überlappung',
     'Crop edges below': 'Ränder beschneiden ab',
     'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Bilder, die weniger als diesen Anteil mit der Referenz gemeinsam haben\n(Planet am Bildrand, Windstoß), werden verworfen.',
@@ -642,8 +641,6 @@ ES = {
         'Primera imagen: eje %.1f°%s, radio %.0f px\n%s',
     'Frame':
         'Imagen',
-    'Frame offset (pixels), ±%.0f px; red = rejected':
-        'Desplazamiento de imagen (píxeles), ±%.0f px; rojo = descartada',
     'Frame size':
         'Tamaño de imagen',
     'Free software under the GNU General Public License v3 or later. Without any warranty.<br>Uses PyQt (GPL v3), Qt (LGPL v3), OpenCV (Apache 2.0) and NumPy (BSD).':
@@ -963,6 +960,7 @@ ES = {
     'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Tamaño de región para la selección local: %d px (automático, planeta %.0f px)',
     'region size in px for --local (default: automatic)': 'tamaño de región en px para --local (por defecto: automático)',
     'Wind gusts: %d frames rejected (more than %.0f px away from the position of the neighbouring frames)': 'Ráfagas de viento: %d imágenes descartadas (a más de %.0f px de la posición de las imágenes vecinas)',
+    'Frame offset (pixels), ±%.0f px; red = rejected, orange = wind gust': 'Desplazamiento (píxeles), ±%.0f px; rojo = descartada, naranja = ráfaga',
     'Minimum overlap': 'Solapamiento mínimo',
     'Crop edges below': 'Recortar bordes bajo',
     'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Se descartan las imágenes que comparten menos de esta fracción\ncon la referencia (planeta en el borde, ráfaga de viento).',

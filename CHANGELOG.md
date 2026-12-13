@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.3
+- Alignment tab: wind gust frames are orange (red = rejected for too little overlap or poor
+  correlation, i.e. smeared); the plot is centred on the typical position of the used frames
+  instead of the sharpest frame
+
 ## 0.15.2
 - Fixed: the canvas was centred with the wrong sign on the median frame position. Harmless while
   the sharpest frame (alignment reference) lay near the typical position, but when it lay far

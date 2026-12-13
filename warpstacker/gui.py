@@ -320,20 +320,27 @@ class Plot(QtWidgets.QWidget):
                 p.drawText(m, y0 + hh2 + 16, _('frame 0'))
                 p.drawText(m + w - 60, y0 + hh2 + 16, str(n_all + 1))
         else:
-            dx, dy, ok = self.data['dx'], self.data['dy'], self.data['ok']
+            dx, dy, ok = self.data['dx'], self.data['dy'], np.asarray(self.data['ok'])
+            gust = self.data.get('gust')
+            gust = np.zeros(len(ok), bool) if gust is None else np.asarray(gust)
+            # centre = typical position of the used frames (not the sharpest frame, which can lie
+            # off when it was taken during a wind gust)
+            if ok.any():
+                dx = dx - float(np.median(dx[ok]))
+                dy = dy - float(np.median(dy[ok]))
             r = max(float(np.abs(np.r_[dx, dy]).max()), 5.) * 1.1
             cx, cy = m + w / 2, m + h / 2
             sc = min(w, h) / (2 * r)
             p.setPen(QtGui.QColor('#444'))
             p.drawLine(QtCore.QPointF(cx, m), QtCore.QPointF(cx, m + h))
             p.drawLine(QtCore.QPointF(m, cy), QtCore.QPointF(m + w, cy))
-            for good, col in ((True, '#81c784'), (False, '#e57373')):
+            for mask, col in ((ok, '#81c784'), (~ok & ~gust, '#e57373'), (gust, '#ffb74d')):
                 p.setPen(QtGui.QColor(col))
                 p.setBrush(QtGui.QColor(col))
-                for x, y in zip(dx[ok == good], dy[ok == good]):
+                for x, y in zip(dx[mask], dy[mask]):
                     p.drawEllipse(QtCore.QPointF(cx + x * sc, cy + y * sc), 2, 2)
             p.setPen(QtGui.QColor('#ccc'))
-            p.drawText(m + 4, m - 8, _('Frame offset (pixels), ±%.0f px; red = rejected') % r)
+            p.drawText(m + 4, m - 8, _('Frame offset (pixels), ±%.0f px; red = rejected, orange = wind gust') % r)
         p.end()
 
 
@@ -1007,7 +1014,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if okm.sum() > 20 else 0.
         self.p_rank.set_data(quality=qv[okm], n_stack=info['n_stack'], label=label,
                              index=np.nonzero(okm)[0], n_frames=len(qv), trend=trend)
-        self.p_shift.set_data(dx=info['dx'], dy=info['dy'], ok=info['ok'])
+        self.p_shift.set_data(dx=info['dx'], dy=info['dy'], ok=info['ok'], gust=info.get('gust'))
         self.tabs.setCurrentWidget(self.v_result)
         self.setWindowTitle('%s – %s' % (self.title, os.path.basename(out)))
 
