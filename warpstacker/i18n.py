@@ -142,8 +142,6 @@ DE = {
         'Kontakt:',
     'Correct atmospheric dispersion':
         'Atmosphärische Dispersion korrigieren',
-    'Crop edges below':
-        'Ränder beschneiden ab',
     'Date (newest first)':
         'Datum (neueste oben)',
     'Date (oldest first)':
@@ -188,8 +186,6 @@ DE = {
         'FEHLER: %s\n%s',
     'Error in a stacking process (see console)':
         'Fehler im Stacking-Prozess (siehe Konsole)',
-    'Fast (flow at quarter resolution)':
-        'Schnell (Fluss viertel Auflösung)',
     'First frame: axis %.1f°%s, radius %.0f px\n%s':
         'Erstes Bild: Achse %.1f°%s, Radius %.0f px\n%s',
     'Frame':
@@ -206,8 +202,6 @@ DE = {
         'Globale Ausrichtung per Phasenkorrelation, auch bei großen Windsprüngen',
     'Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected':
         'Globale Ausrichtung: %.1f s, Sprünge bis %.0f px, %d von %d Bildern verworfen',
-    'High (flow at half resolution)':
-        'Hoch (Fluss halbe Auflösung)',
     'In which direction do the cloud features move in the video (as\nWarpStacker shows the image)? automatic: comparison of early and\nlate frames. Rule of thumb without a mirror (no star diagonal):\nnorth up -> to the right, south up -> to the left.\nA star diagonal reverses this. Jupiter: the GRS lies in the south.':
         'In welche Richtung ziehen die Wolkenstrukturen im Video (so wie\nWarpStacker das Bild zeigt)? automatisch: Vergleich der frühen und\nspäten Bilder. Faustregel ohne Spiegel (kein Zenitspiegel):\nNorden oben -> nach rechts, Süden oben -> nach links.\nEin Zenitspiegel kehrt das um. Jupiter: der GRF liegt südlich.',
     'Language':
@@ -218,8 +212,6 @@ DE = {
         'Lokale Auswahl: %d Regionen, %d Bilder beteiligt (%.1f s)',
     'Manual: %s (not found)':
         'Dokumentation: %s (nicht gefunden)',
-    'Minimum overlap':
-        'Mindest-Überlappung',
     'Mode':
         'Modus',
     'Moon / surface':
@@ -258,8 +250,6 @@ DE = {
         'Hinweis: Teile des Planeten sind nur in einem Teil der Bilder enthalten (Planet in manchen Videos nahe am Bildrand) - dort mehr Rauschen.',
     'Off':
         'Aus',
-    'Off (shift only, for comparison)':
-        'Aus (nur Verschiebung, zum Vergleich)',
     'Open the manual (PDF)':
         'Dokumentation (PDF) öffnen',
     'Output folder':
@@ -274,16 +264,12 @@ DE = {
         'Planetengeometrie im ersten Bild nicht bestimmbar: %s',
     'Polar axis':
         'Polachse',
-    'Processes':
-        'Prozesse',
     'Ranking with brightness normalised sharpness, selection global or per image region':
         'Ranking mit helligkeitsnormierter Schärfe, Auswahl global oder pro Bildregion',
     'Reference':
         'Referenz',
     'Reference from %d frames%s: %.1f s':
         'Referenz aus %d Bildern%s: %.1f s',
-    'Region size':
-        'Regionsgröße',
     'Remove':
         'Entfernen',
     'Remove hot/cold pixels':
@@ -352,8 +338,6 @@ DE = {
         'Video %d: Achse %.1f° (erstes Video %.1f°) -> Bild um %+.1f° gedreht%s (Übereinstimmung %.3f gegen %.3f bei +180°)',
     'Videos (drag & drop works too):':
         'Videos (auch per Drag & Drop):',
-    'Warp accuracy':
-        'Warp-Genauigkeit',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
         'Warp-Feld: dichter optischer Fluss (DIS) pro Pixel, Subpixel-Entzerrung jedes Bildes',
     'WarpStacker %s (console)':
@@ -516,6 +500,10 @@ DE = {
     'Impact check: time curves and video clips: %s': 'Impakt-Prüfung: Zeitkurven und Videoausschnitte: %s',
     # 0.14.3
     'Moons: %d found, none moves noticeably (no tracking needed)': 'Monde: %d gefunden, keiner bewegt sich merklich (keine Nachführung nötig)',
+    # 0.15.0 automatic settings
+    'Region size for the local selection: %d px (automatic)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch)',
+    'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch, Planet %.0f px)',
+    'region size in px for --local (default: automatic)': 'Regionsgröße in px für --local (Standard: automatisch)',
 }
 
 ES = {
@@ -601,8 +589,6 @@ ES = {
         'Contacto:',
     'Correct atmospheric dispersion':
         'Corregir la dispersión atmosférica',
-    'Crop edges below':
-        'Recortar bordes bajo',
     'Date (newest first)':
         'Fecha (más reciente primero)',
     'Date (oldest first)':
@@ -647,8 +633,6 @@ ES = {
         'Dispersión corregida: rojo %+.2f/%+.2f px, azul %+.2f/%+.2f px (y/x)',
     'Error in a stacking process (see console)':
         'Error en un proceso de apilado (ver consola)',
-    'Fast (flow at quarter resolution)':
-        'Rápida (flujo a un cuarto de resolución)',
     'First frame: axis %.1f°%s, radius %.0f px\n%s':
         'Primera imagen: eje %.1f°%s, radio %.0f px\n%s',
     'Frame':
@@ -665,8 +649,6 @@ ES = {
         'Alineación global por correlación de fase, incluso con grandes saltos por el viento',
     'Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected':
         'Alineación global: %.1f s, saltos de hasta %.0f px, %d de %d imágenes descartadas',
-    'High (flow at half resolution)':
-        'Alta (flujo a media resolución)',
     'In which direction do the cloud features move in the video (as\nWarpStacker shows the image)? automatic: comparison of early and\nlate frames. Rule of thumb without a mirror (no star diagonal):\nnorth up -> to the right, south up -> to the left.\nA star diagonal reverses this. Jupiter: the GRS lies in the south.':
         '¿Hacia dónde se mueven las nubes en el vídeo (tal como\nWarpStacker muestra la imagen)? automático: comparación de las\nimágenes iniciales y finales. Regla sin espejo (sin diagonal):\nnorte arriba -> a la derecha, sur arriba -> a la izquierda.\nUna diagonal lo invierte. Júpiter: la GMR está en el sur.',
     'Language':
@@ -677,8 +659,6 @@ ES = {
         'Selección local: %d regiones, %d imágenes usadas (%.1f s)',
     'Manual: %s (not found)':
         'Manual: %s (no encontrado)',
-    'Minimum overlap':
-        'Solapamiento mínimo',
     'Mode':
         'Modo',
     'Moon / surface':
@@ -717,8 +697,6 @@ ES = {
         'Aviso: partes del planeta solo aparecen en algunas imágenes (planeta cerca del borde en algunos vídeos) - ahí hay más ruido.',
     'Off':
         'No',
-    'Off (shift only, for comparison)':
-        'No (solo desplazamiento, para comparar)',
     'Open the manual (PDF)':
         'Abrir el manual (PDF)',
     'Output folder':
@@ -735,8 +713,6 @@ ES = {
         'No se puede determinar la geometría del planeta en la primera imagen: %s',
     'Polar axis':
         'Eje polar',
-    'Processes':
-        'Procesos',
     'Ranking':
         'Clasificación',
     'Ranking with brightness normalised sharpness, selection global or per image region':
@@ -745,8 +721,6 @@ ES = {
         'Referencia',
     'Reference from %d frames%s: %.1f s':
         'Referencia de %d imágenes%s: %.1f s',
-    'Region size':
-        'Tamaño de región',
     'Remove':
         'Quitar',
     'Remove hot/cold pixels':
@@ -817,8 +791,6 @@ ES = {
         'Vídeo %d: eje %.1f° (primer vídeo %.1f°) -> imagen girada %+.1f°%s (coincidencia %.3f frente a %.3f a +180°)',
     'Videos (drag & drop works too):':
         'Vídeos (también arrastrando y soltando):',
-    'Warp accuracy':
-        'Precisión warp',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
         'Campo warp: flujo óptico denso (DIS) por píxel, corrección subpíxel de cada imagen',
     'WarpStacker %s (console)':
@@ -981,6 +953,10 @@ ES = {
     'Impact check: time curves and video clips: %s': 'Búsqueda de impactos: curvas temporales y fragmentos de vídeo: %s',
     # 0.14.3
     'Moons: %d found, none moves noticeably (no tracking needed)': 'Lunas: %d encontradas, ninguna se mueve apreciablemente (no hace falta seguirlas)',
+    # 0.15.0 automatic settings
+    'Region size for the local selection: %d px (automatic)': 'Tamaño de región para la selección local: %d px (automático)',
+    'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Tamaño de región para la selección local: %d px (automático, planeta %.0f px)',
+    'region size in px for --local (default: automatic)': 'tamaño de región en px para --local (por defecto: automático)',
 }
 
 TABLES = {'de': DE, 'es': ES}

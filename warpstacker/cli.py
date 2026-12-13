@@ -45,7 +45,8 @@ def main(argv=None):
     a.add_argument('-m', '--mode', choices=['planet', 'surface'], default='surface')
     a.add_argument('-s', '--select', type=float, default=50.)
     a.add_argument('-l', '--local', action='store_true', help=_('select per image region'))
-    a.add_argument('--tile', type=int, default=128)
+    a.add_argument('--tile', type=int, default=0,
+                   help=_('region size in px for --local (default: automatic)'))
     a.add_argument('--bayer', default='auto', choices=['auto', 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'],
                    help=_('Bayer pattern (auto: from the SER header or the ASIAir settings file, '
                           'otherwise RGGB)'))

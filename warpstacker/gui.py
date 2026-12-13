@@ -421,10 +421,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pct.setDecimals(0)
         self.pct.setSuffix(' %')
         self.local = QtWidgets.QCheckBox(_('Select best frames per image region'))
-        self.tile = QtWidgets.QSpinBox()
-        self.tile.setRange(32, 1024)
-        self.tile.setSingleStep(32)
-        self.tile.setSuffix(' px')
         self.norm = QtWidgets.QCheckBox(_('Normalise brightness'))
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
@@ -456,18 +452,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combine.setToolTip(_('The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).'))
         self.two_pass = QtWidgets.QCheckBox(_('Two passes (reference from the warp stack)'))
         self.two_pass.setToolTip(_('Pass 1 stacks against the reference from the best frames.\nPass 2 takes the warp corrected result as the new\nreference and stacks all frames again.'))
-        self.speed = QtWidgets.QComboBox()
-        self.speed.addItems([_('High (flow at half resolution)'), _('Fast (flow at quarter resolution)'),
-                             _('Off (shift only, for comparison)')])
-        self.overlap = QtWidgets.QSpinBox()
-        self.overlap.setRange(10, 100)
-        self.overlap.setSuffix(' %')
-        self.coverage = QtWidgets.QSpinBox()
-        self.coverage.setRange(10, 100)
-        self.coverage.setSuffix(' %')
-        self.procs = QtWidgets.QSpinBox()
-        self.procs.setRange(0, 64)
-        self.procs.setSpecialValueText(_('automatic'))
+        # Warp accuracy, region size, minimum overlap, edge crop and the number of processes are
+        # no longer user settings (0.15.0): fixed at the finest setting or chosen automatically
         self.outdir = QtWidgets.QLineEdit()
         self.outdir.setPlaceholderText(_('next to the video'))
         b_out = QtWidgets.QPushButton('…')
@@ -483,7 +469,6 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Debayering'), self.debayer)
         form.addRow(_('Best frames'), self.pct)
         form.addRow(self.local)
-        form.addRow(_('Region size'), self.tile)
         form.addRow(self.norm)
         form.addRow(self.defects)
         form.addRow(self.adc)
@@ -495,13 +480,9 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Tilt towards Earth'), self.tilt)
         form.addRow(self.combine)
         form.addRow(self.two_pass)
-        form.addRow(_('Warp accuracy'), self.speed)
-        form.addRow(_('Minimum overlap'), self.overlap)
-        form.addRow(_('Crop edges below'), self.coverage)
-        form.addRow(_('Processes'), self.procs)
         form.addRow(_('Output folder'), od)
         form.setVerticalSpacing(3)
-        for cb in (self.mode, self.bayer, self.debayer, self.derot, self.dsign, self.speed):
+        for cb in (self.mode, self.bayer, self.debayer, self.derot, self.dsign):
             cb.setSizeAdjustPolicy(
                 QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon if QT6
                 else QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -614,12 +595,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.debayer.setCurrentText(s.value('debayer', 'Bilinear'))
         self.pct.setValue(float(s.value('pct', 50)))
         self.local.setChecked(s.value('local', 'false') in (True, 'true'))
-        self.tile.setValue(int(s.value('tile', 128)))
         self.norm.setChecked(s.value('norm', 'true') in (True, 'true'))
-        self.overlap.setValue(int(s.value('overlap', 60)))
-        self.coverage.setValue(int(s.value('coverage', 70)))
-        self.procs.setValue(int(s.value('procs', 0)))
-        self.speed.setCurrentIndex(int(s.value('speed', 0)))
         self.defects.setChecked(s.value('defects', 'true') in (True, 'true'))
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
@@ -641,12 +617,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('debayer', self.debayer.currentText())
         s.setValue('pct', self.pct.value())
         s.setValue('local', self.local.isChecked())
-        s.setValue('tile', self.tile.value())
         s.setValue('norm', self.norm.isChecked())
-        s.setValue('overlap', self.overlap.value())
-        s.setValue('coverage', self.coverage.value())
-        s.setValue('procs', self.procs.value())
-        s.setValue('speed', self.speed.currentIndex())
         s.setValue('defects', self.defects.isChecked())
         s.setValue('combine', self.combine.isChecked())
         s.setValue('adc', self.adc.isChecked())
@@ -666,11 +637,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return Params(mode='planet' if self.mode.currentIndex() == 0 else 'surface',
                       bayer=self._bayer_value(), debayer=self.debayer.currentText(),
                       select_percent=self.pct.value(), local_selection=self.local.isChecked(),
-                      tile=self.tile.value(), normalize=self.norm.isChecked(),
-                      min_overlap=self.overlap.value() / 100.,
-                      min_coverage=self.coverage.value() / 100., processes=self.procs.value(),
-                      flow_scale=2 if self.speed.currentIndex() == 0 else 4,
-                      flow_preset='none' if self.speed.currentIndex() == 2 else 'medium',
+                      normalize=self.norm.isChecked(),
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
                       track_moons=self.moons.isChecked(),

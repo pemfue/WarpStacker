@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.15.0
+- Simpler settings: the GUI no longer offers settings whose automatic or finest value was always
+  the right choice (a wrong value easily spoilt the result):
+  - **Warp accuracy** removed: the warp field is always computed at half resolution (the former
+    "High", finest setting)
+  - **Region size** for the local selection is chosen automatically: planet mode about a third of
+    the planet size (incl. rings), rounded to 32 px, 64-256 px; Moon / surface 128 px. Shown in
+    the log. Split-half tests on Jupiter, Saturn and Moon videos: equal or slightly better than
+    the former fixed 128 px
+  - **Minimum overlap** (60 %), **Crop edges below** (70 %, never into the planet) and
+    **Processes** (all cores, limited by free memory) are fixed / automatic
+- Console: all options stay (`--fast`, `--no-warp`, `-p`, `--tile N` for comparisons);
+  `--tile` now defaults to automatic
+
 ## 0.14.3
 - Planet mode: the canvas keeps the field of the recording and is only moved as far as needed
   to contain the whole planet. Before, it was centred on the planet, so with the planet near the

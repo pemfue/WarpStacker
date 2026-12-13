@@ -82,7 +82,8 @@ class Params:
         self.debayer = 'Bilinear'
         self.select_percent = 50.
         self.local_selection = False     # select best frames per image region
-        self.tile = 128                  # region size (full res pixels) for local selection
+        self.tile = 0                    # region size (full res px) for local selection,
+                                         # 0 = automatic (planet: from its size, surface: 128)
         self.normalize = True            # brightness normalisation
         self.ref_frames = 0              # 0 = automatic
         self.min_overlap = 0.6           # minimum overlap with the reference (fraction)
@@ -889,6 +890,11 @@ class Stacker:
             self.progress(_('Sensor defects'), 1.)
         self._check()
 
+        # region size for the local selection
+        if not p.tile:
+            p.tile = self._auto_tile(N)
+        self._check()
+
         # camera turned between the videos (meridian flip, camera taken off and put back)?
         _G['rot'] = None
         if isinstance(v, MultiVideo) and p.mode == 'planet' and len(v.parts) > 1:
@@ -1167,6 +1173,37 @@ class Stacker:
         self.log(_('Total: %.1f s') % (time.time() - t0))
         _G.clear()
         return img
+
+    def _auto_tile(self, N):
+        """Region size (full res px) for the local selection, chosen automatically.
+        Planet: about a third of the planet size (incl. rings), rounded to 32 px, 64..256 px.
+        Surface (Moon, Sun): 128 px. Split-half tests (Jupiter 215 px, Saturn 230 px, Moon) gave
+        the best or equal results there; larger regions were slightly worse on the planets."""
+        p = self.p
+        if p.mode != 'planet':
+            tile = 128
+            if p.local_selection:
+                self.log(_('Region size for the local selection: %d px (automatic)') % tile)
+            return tile
+        sizes = []
+        for i in np.unique(np.linspace(0, N - 1, min(N, 7)).astype(int)):
+            try:
+                m = _half_mono(_raw(int(i)), p.bayer)
+                m = cv2.GaussianBlur(m, (0, 0), 2.)
+                m -= float(np.median(m))
+                ys, xs = np.nonzero(m > 0.3 * float(m.max()))
+                if len(ys):
+                    sizes.append(2. * max(ys.max() - ys.min(), xs.max() - xs.min()))
+            except Exception:
+                pass
+        if not sizes:
+            return 128
+        d = float(np.median(sizes))
+        tile = int(np.clip(32 * round(d / 3. / 32.), 64, 256))
+        if p.local_selection:
+            self.log(_('Region size for the local selection: %d px (automatic, planet %.0f px)')
+                     % (tile, d))
+        return tile
 
     def _part_rotation(self, v):
         """Orientation of every video relative to the first one: direction of the belts
