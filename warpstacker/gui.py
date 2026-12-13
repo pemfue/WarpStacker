@@ -452,8 +452,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combine.setToolTip(_('The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).'))
         self.two_pass = QtWidgets.QCheckBox(_('Two passes (reference from the warp stack)'))
         self.two_pass.setToolTip(_('Pass 1 stacks against the reference from the best frames.\nPass 2 takes the warp corrected result as the new\nreference and stacks all frames again.'))
-        # Warp accuracy, region size, minimum overlap, edge crop and the number of processes are
-        # no longer user settings (0.15.0): fixed at the finest setting or chosen automatically
+        # Warp accuracy, region size and the number of processes are no longer user settings
+        # (0.15.0): fixed at the finest setting or chosen automatically
+        self.overlap = QtWidgets.QSpinBox()
+        self.overlap.setRange(10, 100)
+        self.overlap.setSuffix(' %')
+        self.overlap.setToolTip(_('Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.'))
+        self.coverage = QtWidgets.QSpinBox()
+        self.coverage.setRange(10, 100)
+        self.coverage.setSuffix(' %')
+        self.coverage.setToolTip(_('Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.'))
         self.outdir = QtWidgets.QLineEdit()
         self.outdir.setPlaceholderText(_('next to the video'))
         b_out = QtWidgets.QPushButton('…')
@@ -480,6 +488,8 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Tilt towards Earth'), self.tilt)
         form.addRow(self.combine)
         form.addRow(self.two_pass)
+        form.addRow(_('Minimum overlap'), self.overlap)
+        form.addRow(_('Crop edges below'), self.coverage)
         form.addRow(_('Output folder'), od)
         form.setVerticalSpacing(3)
         for cb in (self.mode, self.bayer, self.debayer, self.derot, self.dsign):
@@ -609,6 +619,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tilt.setValue(float(s.value('tilt', -31)))
         self.two_pass.setChecked(s.value('two_pass', 'false') in (True, 'true'))
         self.outdir.setText(s.value('outdir', ''))
+        self.overlap.setValue(int(s.value('overlap', 60)))
+        self.coverage.setValue(int(s.value('coverage', 70)))
 
     def save_settings(self):
         s = self.settings
@@ -629,6 +641,8 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('tilt', self.tilt.value())
         s.setValue('two_pass', self.two_pass.isChecked())
         s.setValue('outdir', self.outdir.text())
+        s.setValue('overlap', self.overlap.value())
+        s.setValue('coverage', self.coverage.value())
 
     def _bayer_value(self):
         return 'auto' if self.bayer.currentIndex() == 0 else self.bayer.currentText()
@@ -638,6 +652,8 @@ class MainWindow(QtWidgets.QMainWindow):
                       bayer=self._bayer_value(), debayer=self.debayer.currentText(),
                       select_percent=self.pct.value(), local_selection=self.local.isChecked(),
                       normalize=self.norm.isChecked(),
+                      min_overlap=self.overlap.value() / 100.,
+                      min_coverage=self.coverage.value() / 100.,
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
                       track_moons=self.moons.isChecked(),

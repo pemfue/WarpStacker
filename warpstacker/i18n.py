@@ -504,6 +504,10 @@ DE = {
     'Region size for the local selection: %d px (automatic)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch)',
     'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch, Planet %.0f px)',
     'region size in px for --local (default: automatic)': 'Regionsgröße in px für --local (Standard: automatisch)',
+    'Minimum overlap': 'Mindest-Überlappung',
+    'Crop edges below': 'Ränder beschneiden ab',
+    'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Bilder, die weniger als diesen Anteil mit der Referenz gemeinsam haben\n(Planet am Bildrand, Windstoß), werden verworfen.',
+    'Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.': 'Bildränder, die von weniger als diesem Anteil der Bilder bedeckt sind,\nwerden abgeschnitten. Im Planetenmodus wird nie in den Planeten geschnitten.',
 }
 
 ES = {
@@ -957,6 +961,10 @@ ES = {
     'Region size for the local selection: %d px (automatic)': 'Tamaño de región para la selección local: %d px (automático)',
     'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Tamaño de región para la selección local: %d px (automático, planeta %.0f px)',
     'region size in px for --local (default: automatic)': 'tamaño de región en px para --local (por defecto: automático)',
+    'Minimum overlap': 'Solapamiento mínimo',
+    'Crop edges below': 'Recortar bordes bajo',
+    'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Se descartan las imágenes que comparten menos de esta fracción\ncon la referencia (planeta en el borde, ráfaga de viento).',
+    'Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.': 'Se recortan los bordes cubiertos por menos de esta fracción de las\nimágenes. En modo planeta nunca se recorta el planeta.',
 }
 
 TABLES = {'de': DE, 'es': ES}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.1
+- **Minimum overlap** and **Crop edges below** are back in the settings (Peter: needed, e.g. for
+  Moon recordings with large drift, and easy to understand)
+- Region size for the local selection in Moon / surface mode now 64 px (was 128 px): split-half
+  tests on four Moon videos (1920x1080) slightly better in all of them, same speed
+
 ## 0.15.0
 - Simpler settings: the GUI no longer offers settings whose automatic or finest value was always
   the right choice (a wrong value easily spoilt the result):

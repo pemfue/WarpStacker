@@ -83,7 +83,7 @@ class Params:
         self.select_percent = 50.
         self.local_selection = False     # select best frames per image region
         self.tile = 0                    # region size (full res px) for local selection,
-                                         # 0 = automatic (planet: from its size, surface: 128)
+                                         # 0 = automatic (planet: from its size, surface: 64)
         self.normalize = True            # brightness normalisation
         self.ref_frames = 0              # 0 = automatic
         self.min_overlap = 0.6           # minimum overlap with the reference (fraction)
@@ -1177,11 +1177,12 @@ class Stacker:
     def _auto_tile(self, N):
         """Region size (full res px) for the local selection, chosen automatically.
         Planet: about a third of the planet size (incl. rings), rounded to 32 px, 64..256 px.
-        Surface (Moon, Sun): 128 px. Split-half tests (Jupiter 215 px, Saturn 230 px, Moon) gave
-        the best or equal results there; larger regions were slightly worse on the planets."""
+        Surface (Moon, Sun): 64 px. Split-half tests (Jupiter 215 px, Saturn 230 px, four Moon
+        videos 1920x1080) gave the best or equal results there; larger regions were slightly
+        worse, smaller ones (32 px) hardly better but slower."""
         p = self.p
         if p.mode != 'planet':
-            tile = 128
+            tile = 64
             if p.local_selection:
                 self.log(_('Region size for the local selection: %d px (automatic)') % tile)
             return tile
