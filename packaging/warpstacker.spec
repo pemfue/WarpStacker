@@ -18,7 +18,9 @@ excludes = ['tkinter', 'matplotlib', 'scipy', 'pandas', 'PIL', 'IPython', 'PyQt6
             'PySide6', 'pytest']
 
 a = Analysis([os.path.join(SPECPATH, 'entry_gui.py')], pathex=[ROOT], datas=datas,
-             hiddenimports=['warpstacker.gui', 'warpstacker.cli'], excludes=excludes)
+             hiddenimports=['warpstacker.gui', 'warpstacker.cli', 'warpstacker.imagefolder',
+                            'warpstacker.readers.images', 'warpstacker.readers.fits',
+                            'warpstacker.readers.raw', 'rawpy', 'tifffile'], excludes=excludes)
 pyz = PYZ(a.pure)
 
 exes = [EXE(pyz, a.scripts, [], exclude_binaries=True, name='WarpStacker', console=not WIN,

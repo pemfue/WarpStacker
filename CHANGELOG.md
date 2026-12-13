@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.0
+- **Image folders**: a folder of single images (e.g. Sun / Moon series from a DSLR or mirrorless
+  camera) is stacked like one video - button "Add image folder…", drag & drop of a folder without
+  videos, or the folder name on the command line. Built-in readers: TIFF / PNG / JPEG / BMP,
+  FITS (BAYERPAT, DATE-OBS), camera raw DNG / CR2 / CR3 / NEF / ARW … (raw Bayer data, EXIF time;
+  via rawpy, DNG also via tifffile / dcraw); Canon RAW burst files (CSI_*) at 30 frames/s
+- **Reader plug-ins**: Python files in the folder `plugins` (next to the program) add further
+  formats without a new WarpStacker version (interface in plugins/README.txt, example
+  example_npy.py); they take precedence over built-in readers for the same extension
+- Ready-made programs contain rawpy and tifffile and the folder `plugins` (build logic in
+  packaging/, build.yml unchanged)
+
 ## 0.15.8
 - GUI shows intermediate results while stacking: Ranking and Alignment right after the global
   alignment, the Reference as soon as it is built, and with two passes the result of pass 1

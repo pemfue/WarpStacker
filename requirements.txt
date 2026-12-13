@@ -1,6 +1,8 @@
 numpy
 opencv-python
 PyQt5        # or PyQt6 (detected automatically)
-# optional, only for tools/dng2ser.py:
+# optional: image folders with camera raw files (DNG, CR2, CR3, NEF, ...) and EXIF times,
+# and tools/dng2ser.py
+# rawpy
 # tifffile
 # imagecodecs   (or the program dcraw)

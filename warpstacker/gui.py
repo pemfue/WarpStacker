@@ -412,6 +412,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.files.currentRowChanged.connect(self.show_first_frame)
         b_add = QtWidgets.QPushButton(_('Add videos…'))
         b_add.clicked.connect(self.add_files)
+        b_dir = QtWidgets.QPushButton(_('Add image folder…'))
+        b_dir.setToolTip(_('A folder of single images (TIFF, PNG, FITS, DNG, CR2, CR3, ...) is\n'
+                           'stacked like one video. Other formats: reader plug-ins in the\n'
+                           'folder "plugins" (see plugins/README.txt).'))
+        b_dir.clicked.connect(self.add_folder)
         b_del = QtWidgets.QPushButton(_('Remove'))
         b_del.clicked.connect(self.remove_file)
 
@@ -525,6 +530,7 @@ class MainWindow(QtWidgets.QMainWindow):
         left.addWidget(self.files, 0)
         fb = QtWidgets.QHBoxLayout()
         fb.addWidget(b_add)
+        fb.addWidget(b_dir)
         fb.addWidget(b_del)
         left.addLayout(fb)
         # settings in a scroll area: on small screens (or with a panel at the bottom) the start
@@ -761,6 +767,9 @@ class MainWindow(QtWidgets.QMainWindow):
     def _video_info(path):
         """(width, height, frames) from the file header only, None if unreadable."""
         try:
+            if os.path.isdir(path):          # image folder
+                v = open_video(path)
+                return int(v.width), int(v.height), int(v.number)
             r = _quick_header(path)
             if r:
                 return tuple(int(x) for x in r)
@@ -772,12 +781,30 @@ class MainWindow(QtWidgets.QMainWindow):
     def add_files(self):
         self._add(self._file_dialog(_('Choose videos')))
 
+    def add_folder(self):
+        d = self._file_dialog(_('Choose a folder with images'), directory_mode=True)
+        if d:
+            self._add(d[:1])
+
     def _paths(self):
         return [self.files.item(k).data(USER_ROLE) for k in range(self.files.count())]
 
     def _add(self, fs):
         expanded = []
+        folders = []
         for f in fs:
+            if os.path.isdir(f) and not any(n.lower().endswith(VIDEO_EXT) for n in os.listdir(f)):
+                # folder without videos: its images are one recording (TIFF, FITS, DNG, ...)
+                from .imagefolder import scan, PLUGIN_ERRORS, readers
+                readers()
+                for pth, msg in PLUGIN_ERRORS:
+                    self.log(_('Plug-in %s could not be loaded: %s') % (os.path.basename(pth), msg))
+                del PLUGIN_ERRORS[:]
+                if scan(f):
+                    folders.append(f)
+                else:
+                    self.log(_('No readable images in the folder %s') % f)
+                continue
             if os.path.isdir(f):           # dropped folder: all videos in it
                 names = [os.path.join(f, n) for n in os.listdir(f)]
                 mode = self.settings.value('sort_mode', 'name')
@@ -794,17 +821,24 @@ class MainWindow(QtWidgets.QMainWindow):
             self.log(_('Skipped (no AVI/SER): %s')
                      % ', '.join(os.path.basename(f) for f in skipped[:10])
                      + (' …' if len(skipped) > 10 else ''))
-        for f in fs:
+        for f in fs + folders:
             if f and f not in self._paths():
                 try:
-                    gb = '%.2f GB' % (os.path.getsize(f) / 1e9)
-                except OSError:
+                    if os.path.isdir(f):
+                        from .imagefolder import scan
+                        gb = '%.2f GB' % (sum(os.path.getsize(x) for x in scan(f)[2]) / 1e9)
+                    else:
+                        gb = '%.2f GB' % (os.path.getsize(f) / 1e9)
+                except (OSError, TypeError):
                     gb = '?'
                 vi = self._video_info(f)
                 size = _('%dx%d, %d frames, ') % vi[:3] if vi else _('not readable, ')
-                label = '%s   (%s%s)' % (os.path.basename(f), size, gb)
+                label = '%s   (%s%s)' % (os.path.basename(os.path.normpath(f)), size, gb)
                 it = QtWidgets.QListWidgetItem(label)
                 it.setToolTip(f)
+                if os.path.isdir(f):           # image folder: folder icon
+                    sp = QtWidgets.QStyle.StandardPixmap.SP_DirIcon if QT6 else QtWidgets.QStyle.SP_DirIcon
+                    it.setIcon(self.style().standardIcon(sp))
                 it.setData(USER_ROLE, f)
                 it.setData(USER_ROLE2, vi[:2] if vi else None)
                 self.files.addItem(it)

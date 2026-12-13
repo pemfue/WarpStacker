@@ -801,8 +801,9 @@ def available_memory():
 STACK_BYTES_PER_PIXEL = 150      # measured ~100 B per pixel and worker (colour), with reserve
 
 
-def _event():
-    return mp.get_context('fork').Event() if USE_FORK else threading.Event()
+def _event(fork=None):
+    return mp.get_context('fork').Event() if (USE_FORK if fork is None else fork) \
+        else threading.Event()
 
 
 def _shared(shape, dtype=np.float32):
@@ -819,18 +820,24 @@ class Stacker:
     progress(stage_text, fraction 0..1). Call s.cancel() from another thread to stop."""
 
     def __init__(self, path, params=None, progress=None, log=None, notify=None):
+        # image folders given with a trailing slash: 'a/b/' -> 'a/b'
+        path = [os.path.normpath(x) for x in path] if isinstance(path, (list, tuple)) \
+            else os.path.normpath(path)
         self.path = path
         # notify(key, value): intermediate results for the GUI, e.g. ('derotation', dict)
         self.notify = notify or (lambda k, v: None)
         self.p = params or Params()
         self.progress = progress or (lambda t, f: None)
         self.log = log or (lambda s: None)
-        self._cancel = _event()
         if isinstance(path, (list, tuple)):
             self.video = MultiVideo(path) if len(path) > 1 else open_video(path[0])
             self.path = path[0]
         else:
             self.video = open_video(path)
+        # some image readers (rawpy / LibRaw with OpenMP) must not be used in forked processes
+        vids = getattr(self.video, 'parts', [self.video])
+        self._fork = USE_FORK and not any(getattr(x, 'no_fork', False) for x in vids)
+        self._cancel = _event(self._fork)
         self.info = {}
 
     def cancel(self):
@@ -846,7 +853,7 @@ class Stacker:
     def _pool_map(self, func, items, stage, chunks=8):
         out = []
         n = len(items)
-        if not USE_FORK:
+        if not self._fork:
             from concurrent.futures import ThreadPoolExecutor, as_completed
             _init_worker()
             ex = ThreadPoolExecutor(self._nproc())
@@ -896,6 +903,9 @@ class Stacker:
             st_ = sidecar_text(getattr(vp, 'path', self.path))
             if st_:
                 self.log('--- %s ---\n%s' % st_)
+        from .imagefolder import PLUGIN_ERRORS
+        for pth, msg in (PLUGIN_ERRORS if hasattr(v, 'files') else []):
+            self.log(_('Plug-in %s could not be loaded: %s') % (os.path.basename(pth), msg))
         if bnote:
             self.log(bnote)
         if bsrc:
@@ -1663,7 +1673,7 @@ class Stacker:
             _G.update(acc=accs, wacc=waccs, cnt=cnts, canvas_shape=(H, W), ref8=ref8,
                       ref_range=(lo, hi), flow_box=box, wgrid=wgrid, flow_scale=fs)
             parts = [sel[k::nproc] for k in range(nproc)]
-            if USE_FORK:
+            if self._fork:
                 ctx = mp.get_context('fork')
                 counter = ctx.Value('l', 0)
                 procs = [ctx.Process(target=_stack_worker, args=(k, parts[k], counter, self._cancel))

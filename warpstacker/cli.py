@@ -14,6 +14,7 @@ def output_name(path, p, outdir=None):
     nvid = len(path) if combined else 1
     if isinstance(path, (list, tuple)):
         path = path[0]
+    path = os.path.normpath(path)          # image folder 'a/b/' -> 'a/b'
     base = os.path.splitext(os.path.basename(path))[0]
     if combined:
         base += '_%dkombi' % nvid       # number of combined videos
@@ -41,7 +42,7 @@ def main(argv=None):
             i18n.set_language(args[k + 1])
     print('WarpStacker %s' % __version__)
     a = argparse.ArgumentParser(description=_('WarpStacker %s (console)') % __version__)
-    a.add_argument('video', nargs='+')
+    a.add_argument('video', nargs='+', help=_('videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)'))
     a.add_argument('-m', '--mode', choices=['planet', 'surface'], default='surface')
     a.add_argument('-s', '--select', type=float, default=50.)
     a.add_argument('-l', '--local', action='store_true', help=_('select per image region'))

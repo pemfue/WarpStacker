@@ -3,3 +3,6 @@ numpy
 opencv-python-headless
 PyQt5
 pyinstaller
+# image folders: camera raw files (DNG, CR2, CR3, NEF, ...) and EXIF times
+rawpy
+tifffile

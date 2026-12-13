@@ -1,4 +1,4 @@
-# WarpStacker 0.15.8
+# WarpStacker 0.16.0
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -49,10 +49,13 @@ an orange arrow along the equator shows the direction of rotation (where the clo
 ## Features
 - Uncompressed AVI (8/16 bit, also > 4 GB / OpenDML) and SER, read directly from the file
   (memory mapped, no loading into RAM); colour (Bayer) and mono cameras
+- **Image folders**: series of single images (TIFF, PNG, JPEG, FITS, camera raw DNG / CR2 / CR3 /
+  NEF / ARW …) stacked like a video; further formats via small **reader plug-ins** in the folder
+  `plugins` (see `plugins/README.txt`)
 - Automatic hot/cold pixel removal (no dark frame needed)
 - Ranking by brightness normalised sharpness; best X % globally or **per image region**
 - Global alignment by phase correlation over the whole field (large jumps caused by wind)
-- Warp field (DIS optical flow) at half or quarter resolution, smoothed
+- Warp field (DIS optical flow) at half resolution, smoothed
 - **Derotation** for Jupiter, Saturn and Mars: spheroid geometry, polar axis from the belts,
   tilt towards Earth from a built-in ephemeris, automatic direction of rotation
 - **Combine several videos** (4 GB parts or a whole series) into one image, also with a rotated
@@ -142,7 +145,8 @@ Default: the language of the system. Translations live in `warpstacker/i18n.py`
     warpstacker_gui.py     start the GUI
     warpstacker/           package: engine.py (stacking), video.py (AVI/SER), derotation.py,
                            dispersion.py, impact.py, gui.py, cli.py, i18n.py,
-                           about.py
+                           about.py, imagefolder.py + readers/ (image folders)
+    plugins/               reader plug-ins for further image formats (README.txt, example)
     packaging/             PyInstaller spec, entry scripts, smoke test
     tools/dng2ser.py       convert a DNG image series into a SER video
     doc/                   manuals (PDF) in English, German and Spanish, README images

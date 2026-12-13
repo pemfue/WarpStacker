@@ -241,6 +241,9 @@ def start_time_from_name(path):
     import datetime
     m = re.search(r'(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(\d{2})', os.path.basename(path))
     if not m:
+        if os.path.isdir(path):          # image folder: time of the first image (EXIF / FITS)
+            from .imagefolder import folder_start_time
+            return folder_start_time(path)
         return None
     y, mo, d, h, mi, se = (int(x) for x in m.groups())
     try:
@@ -455,7 +458,7 @@ def frame_times(video):
         if ts is not None and len(ts) == n and np.ptp(ts) > 0:
             st = starts[k] if starts[k] is not None else (t_end + dt if t_end is not None else 0.)
             times.append(st + np.asarray(ts, float))
-            how.append(_('SER time stamps'))
+            how.append(getattr(v, 'timestamps_source', None) or _('SER time stamps'))
         else:
             st = starts[k]
             if st is None:
@@ -471,6 +474,9 @@ def frame_times(video):
 
 
 def open_video(path):
+    if os.path.isdir(path):                  # folder of single images (TIFF, FITS, DNG, ...)
+        from .imagefolder import FolderVideo
+        return FolderVideo(path)
     ext = os.path.splitext(path)[1].lower()
     if ext == '.ser':
         return SerVideo(path)

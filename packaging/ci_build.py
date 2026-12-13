@@ -51,6 +51,9 @@ def main():
         shutil.copy2(os.path.join(ROOT, f), dist)
     shutil.copytree(os.path.join(ROOT, 'licenses'), os.path.join(dist, 'licenses'),
                     dirs_exist_ok=True)
+    # reader plug-ins for image folders: folder next to the program (users add their own)
+    shutil.copytree(os.path.join(ROOT, 'plugins'), os.path.join(dist, 'plugins'),
+                    dirs_exist_ok=True)
 
     out = os.path.join(ROOT, 'release')
     os.makedirs(out, exist_ok=True)
