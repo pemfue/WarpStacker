@@ -553,6 +553,29 @@ def _segment_mean(indices):
     return acc / np.maximum(wa, 1e-3), tm, wa / max(len(indices), 1)
 
 
+def _gust_frames(dy, dx, starts, H, W):
+    """Frames displaced far from the running median position (window about 51 frames, per
+    video). Threshold: 5 % of the smaller frame side, at least 8 robust sigma of the scatter."""
+    N = len(dy)
+    res = np.zeros(N)
+    bounds = list(starts) if starts is not None and len(starts) > 1 else [0, N]
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        a, b = int(a), int(b)
+        n = b - a
+        if n < 5:
+            continue
+        win = min(max(51, n // 20) | 1, n | 1)
+        k = win // 2
+        for arr, out in ((dy[a:b], 0), (dx[a:b], 1)):
+            pad = np.concatenate([np.full(k, arr[0]), arr, np.full(k, arr[-1])])
+            rm = np.median(np.lib.stride_tricks.sliding_window_view(pad, win), axis=1)
+            res[a:b] += (arr - rm) ** 2
+    res = np.sqrt(res)
+    mad = float(np.median(res)) * 1.4826
+    thr = max(0.05 * min(H, W), 8 * mad)
+    return res > thr, thr
+
+
 # ---- stage 5: stacking ----------------------------------------------------------------------
 def _to8(img, lo, hi):
     """8 bit image for the flow. Square root tone curve (equalises shot noise, keeps texture in
@@ -982,6 +1005,14 @@ class Stacker:
         med = np.median(ncc)
         mad = np.median(np.abs(ncc - med)) + 1e-3
         ok = (ov >= p.min_overlap) & (ncc >= min(med - 6 * mad, 0.9 * med)) & (q > 0)
+        # wind gusts: frames that jump far away from the running position for a short time and
+        # come back (a slow drift of the object is allowed). They would shrink the common field.
+        gust, gthr = _gust_frames(dy, dx, getattr(v, 'starts', None), H, W)
+        gust &= ok
+        if gust.any():
+            self.log(_('Wind gusts: %d frames rejected (more than %.0f px away from the position '
+                       'of the neighbouring frames)') % (int(gust.sum()), gthr))
+            ok &= ~gust
         self.log(_('Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected')
                  % (time.time() - t, float(np.hypot(dy, dx).max()), int((~ok).sum()), N))
         del _G['thumbs']
@@ -995,9 +1026,13 @@ class Stacker:
             selected = np.sort(cand_sorted[:nsel])
         else:
             selected = cand          # weights decide per region
-        # canvas: frame size, centred on the median position of the selected frames
-        cy = float(np.median(dy[cand_sorted[:nsel]]))
-        cx = float(np.median(dx[cand_sorted[:nsel]]))
+        # canvas: frame size, centred on the median position of the selected frames.
+        # canvas(x) = ref(x + o) and frame_i(x + d_i) ~ ref(x): frame i covers the canvas from
+        # -d_i - o, so centring needs o = -median(d). (Before 0.15.2 the sign was wrong: harmless
+        # while the best frame sat near the median position, but when it lay far off - wind gust,
+        # drift - the result was cropped to a narrow strip.)
+        cy = -float(np.median(dy[cand_sorted[:nsel]]))
+        cx = -float(np.median(dx[cand_sorted[:nsel]]))
         if p.mode == 'planet':
             # the canvas keeps the field of the recording (moons far from the planet stay in the
             # image) and is only moved as far as needed so that the planet lies completely

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.2
+- Fixed: the canvas was centred with the wrong sign on the median frame position. Harmless while
+  the sharpest frame (alignment reference) lay near the typical position, but when it lay far
+  off (wind gust, drift) the result was cropped to a narrow strip (Peter's Moon video: 392 of
+  1080 rows)
+- Wind gusts: frames that jump away from the running position of their neighbours (about 51
+  frames, per video) by more than 5 % of the frame size are rejected during the global
+  alignment and reported in the log; a slow drift is allowed
+
 ## 0.15.1
 - **Minimum overlap** and **Crop edges below** are back in the settings (Peter: needed, e.g. for
   Moon recordings with large drift, and easy to understand)
