@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.5
+- Fixed: planet at the frame edge with moons in the field (Peter's Jupiter2): the result was cut
+  to a strip as high as the planet (384 instead of 952 rows). The box that must never be cut is
+  now the planet only (largest bright area, only where frames cover it), and the crop rectangle
+  is found without it and then enlarged to contain it
+- Region size for the local selection: always 64 px (split-half tests with Mars, Venus, Saturn,
+  Jupiter and Moon videos: best or equal everywhere; Venus with little structure too)
+
 ## 0.15.4
 - Global alignment: if the sharpest frame (reference of the alignment) is a wind gust frame or
   lies far from the typical position, the alignment is repeated against the sharpest frame near

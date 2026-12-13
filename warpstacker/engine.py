@@ -83,7 +83,7 @@ class Params:
         self.select_percent = 50.
         self.local_selection = False     # select best frames per image region
         self.tile = 0                    # region size (full res px) for local selection,
-                                         # 0 = automatic (planet: from its size, surface: 64)
+                                         # 0 = automatic (64 px)
         self.normalize = True            # brightness normalisation
         self.ref_frames = 0              # 0 = automatic
         self.min_overlap = 0.6           # minimum overlap with the reference (fraction)
@@ -1194,7 +1194,16 @@ class Stacker:
             # cover it (planet near the frame edge in some videos)
             mb = cv2.GaussianBlur(img.mean(2) if img.ndim == 3 else img, (0, 0), 2.)
             mb = mb - float(np.median(mb))
-            ys, xs = np.nonzero(mb > 0.05 * float(mb.max()))
+            # (only where frames really cover the canvas: a planet cut off by the frame edge
+            # must not extend the box into the empty margin, which then could not be cropped)
+            mask = ((mb > 0.05 * float(mb.max()))
+                    & (self.count >= 0.25 * float(np.percentile(self.count, 90)))).astype(np.uint8)
+            # planet only = largest bright area (moons must not widen the box: with moons far
+            # left and right the crop could then only cut top and bottom - narrow strip, 0.15.5)
+            nl, lab, st, _c = cv2.connectedComponentsWithStats(mask, connectivity=8)
+            if nl > 2:
+                mask = (lab == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+            ys, xs = np.nonzero(mask)
             if len(ys):
                 m = 12
                 keep = (max(int(ys.min()) - m, 0), min(int(ys.max()) + m + 1, img.shape[0]),
@@ -1226,35 +1235,13 @@ class Stacker:
         return img
 
     def _auto_tile(self, N):
-        """Region size (full res px) for the local selection, chosen automatically.
-        Planet: about a third of the planet size (incl. rings), rounded to 32 px, 64..256 px.
-        Surface (Moon, Sun): 64 px. Split-half tests (Jupiter 215 px, Saturn 230 px, four Moon
-        videos 1920x1080) gave the best or equal results there; larger regions were slightly
-        worse, smaller ones (32 px) hardly better but slower."""
-        p = self.p
-        if p.mode != 'planet':
-            tile = 64
-            if p.local_selection:
-                self.log(_('Region size for the local selection: %d px (automatic)') % tile)
-            return tile
-        sizes = []
-        for i in np.unique(np.linspace(0, N - 1, min(N, 7)).astype(int)):
-            try:
-                m = _half_mono(_raw(int(i)), p.bayer)
-                m = cv2.GaussianBlur(m, (0, 0), 2.)
-                m -= float(np.median(m))
-                ys, xs = np.nonzero(m > 0.3 * float(m.max()))
-                if len(ys):
-                    sizes.append(2. * max(ys.max() - ys.min(), xs.max() - xs.min()))
-            except Exception:
-                pass
-        if not sizes:
-            return 128
-        d = float(np.median(sizes))
-        tile = int(np.clip(32 * round(d / 3. / 32.), 64, 256))
-        if p.local_selection:
-            self.log(_('Region size for the local selection: %d px (automatic, planet %.0f px)')
-                     % (tile, d))
+        """Region size (full res px) for the local selection: 64 px for every object. Split-half
+        tests (Jupiter 215 / 328 px, Saturn 230 px, Venus 174 px, Mars 90 px, five Moon videos)
+        gave the best or equal results with 64 px; larger regions were mostly slightly worse,
+        32 px hardly better but slower."""
+        tile = 64
+        if self.p.local_selection:
+            self.log(_('Region size for the local selection: %d px (automatic)') % tile)
         return tile
 
     def _part_rotation(self, v):
@@ -1967,32 +1954,21 @@ class Stacker:
     @staticmethod
     def _crop(wacc, frac, keep=None):
         """Largest (greedy) rectangle in which the coverage is >= frac * typical coverage.
-        keep = (y0, y1, x0, x1): box that must stay inside (the planet)."""
+        keep = (y0, y1, x0, x1): box that must stay inside (the planet). The rectangle is found
+        without it and then enlarged to contain it (0.15.5; before, sides reaching into the box
+        were blocked, so poorly covered cells beside the box could only be removed from the
+        other sides - with the planet at a frame edge the result became a narrow strip)."""
         H, W = wacc.shape
         f = 8
         small = cv2.resize(wacc, (max(W // f, 1), max(H // f, 1)), interpolation=cv2.INTER_AREA)
         ref = np.percentile(small, 90)
         bad = small < frac * ref
-        if keep is not None:
-            ky0, ky1, kx0, kx1 = keep[0] // f, -(-keep[1] // f), keep[2] // f, -(-keep[3] // f)
-            bad[ky0:ky1, kx0:kx1] = False
         y0, y1, x0, x1 = 0, small.shape[0], 0, small.shape[1]
         while y1 - y0 > 2 and x1 - x0 > 2:
             b = bad[y0:y1, x0:x1]
             if not b.any():
                 break
             cand = [b[0].mean(), b[-1].mean(), b[:, 0].mean(), b[:, -1].mean()]
-            if keep is not None:          # sides that would cut into the kept box are blocked
-                if y0 + 1 > ky0:
-                    cand[0] = -1
-                if y1 - 1 < ky1:
-                    cand[1] = -1
-                if x0 + 1 > kx0:
-                    cand[2] = -1
-                if x1 - 1 < kx1:
-                    cand[3] = -1
-                if max(cand) <= 0:
-                    break
             k = int(np.argmax(cand))
             if k == 0:
                 y0 += 1
@@ -2002,8 +1978,12 @@ class Stacker:
                 x0 += 1
             else:
                 x1 -= 1
-        return (y0 * f if y0 else 0, min(y1 * f, H) if y1 < small.shape[0] else H,
-                x0 * f if x0 else 0, min(x1 * f, W) if x1 < small.shape[1] else W)
+        r = [y0 * f if y0 else 0, min(y1 * f, H) if y1 < small.shape[0] else H,
+             x0 * f if x0 else 0, min(x1 * f, W) if x1 < small.shape[1] else W]
+        if keep is not None:
+            r = [min(r[0], int(keep[0])), max(r[1], int(keep[1])),
+                 min(r[2], int(keep[2])), max(r[3], int(keep[3]))]
+        return tuple(r)
 
 
 def save_tiff16(path, img, bit_depth=8):

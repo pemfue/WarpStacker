@@ -500,7 +500,6 @@ DE = {
     'Moons: %d found, none moves noticeably (no tracking needed)': 'Monde: %d gefunden, keiner bewegt sich merklich (keine Nachführung nötig)',
     # 0.15.0 automatic settings
     'Region size for the local selection: %d px (automatic)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch)',
-    'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch, Planet %.0f px)',
     'region size in px for --local (default: automatic)': 'Regionsgröße in px für --local (Standard: automatisch)',
     'Wind gusts: %d frames rejected (more than %.0f px away from the position of the neighbouring frames)': 'Windstöße: %d Bilder verworfen (mehr als %.0f px von der Position der Nachbarbilder entfernt)',
     'Frame offset (pixels), ±%.0f px; red = rejected, orange = wind gust': 'Bildversatz (Pixel), ±%.0f px; rot = verworfen, orange = Windstoß',
@@ -958,7 +957,6 @@ ES = {
     'Moons: %d found, none moves noticeably (no tracking needed)': 'Lunas: %d encontradas, ninguna se mueve apreciablemente (no hace falta seguirlas)',
     # 0.15.0 automatic settings
     'Region size for the local selection: %d px (automatic)': 'Tamaño de región para la selección local: %d px (automático)',
-    'Region size for the local selection: %d px (automatic, planet %.0f px)': 'Tamaño de región para la selección local: %d px (automático, planeta %.0f px)',
     'region size in px for --local (default: automatic)': 'tamaño de región en px para --local (por defecto: automático)',
     'Wind gusts: %d frames rejected (more than %.0f px away from the position of the neighbouring frames)': 'Ráfagas de viento: %d imágenes descartadas (a más de %.0f px de la posición de las imágenes vecinas)',
     'Frame offset (pixels), ±%.0f px; red = rejected, orange = wind gust': 'Desplazamiento (píxeles), ±%.0f px; rojo = descartada, naranja = ráfaga',
