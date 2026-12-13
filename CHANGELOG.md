@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.7
+- Fixed (Peter's Mars 2025-02-19, 8802 frames: 8597 rejected, Mars cut off in a corner): the
+  check whether the sharpest frame lies far from the typical position used only the frames
+  accepted against that very frame (overlap), so it never triggered. It now uses all usable
+  frames; the alignment is repeated against a sharp frame at the typical position
+- Planet mode: frames in which the planet is cut off by the frame edge are rejected (the cut
+  edge looks very sharp); not when this is the case in most frames
+
 ## 0.15.6
 - Fixed: AVI whose recording was cut off (last frame chunk ends beyond the end of the file)
   stopped with "cannot reshape array". Incomplete frames at the end are skipped and reported

@@ -315,9 +315,12 @@ def _analyse(i):
     e, s = _sharpness_map(m)
     h, w = m.shape
     mean = float(m.mean())
+    touch = False
     if p.mode == 'planet':
         thr = 0.25 * float(s.max())
         mask = s > thr
+        # planet cut off by the frame edge (wind, drift): its hard cut edge looks sharp
+        touch = bool(mask[:2].any() or mask[-2:].any() or mask[:, :2].any() or mask[:, -2:].any())
         if mask.sum() < 50:
             q = 0.
         else:
@@ -342,7 +345,7 @@ def _analyse(i):
     else:
         qmap = np.zeros((1, 1), np.float32)
     thumb = cv2.resize(m, tsz, interpolation=cv2.INTER_AREA)
-    return i, q, mean, thumb.astype(np.float16), qmap
+    return i, q, mean, thumb.astype(np.float16), qmap, touch
 
 
 # ---- stage 2: global alignment of the thumbnails --------------------------------------------
@@ -936,8 +939,16 @@ class Stacker:
         bright = np.array([r[2] for r in res])
         thumbs = [r[3] for r in res]
         qmaps = np.array([r[4] for r in res])
+        touch = np.array([r[5] for r in res])
         del res
         self.log(_('Analysis: %.1f s') % (time.time() - t))
+        # planet mode: frames in which the planet is cut off by the frame edge are rejected
+        # (the cut edge counts as very sharp, such a frame could even become the reference of
+        # the alignment). Not when the planet touches the edge in most frames (planet larger
+        # than the field or always at the edge) - then they are all needed.
+        if p.mode == 'planet' and touch.any() and touch.mean() < 0.5:
+            q[touch] = 0.
+            self.log(_('Planet cut off by the frame edge: %d frames rejected') % int(touch.sum()))
         self._check()
 
         # 2. global alignment against the best frame
@@ -1014,13 +1025,16 @@ class Stacker:
             # the sharpest frame is the reference of the alignment. If it was taken during a
             # wind gust (or far from the typical position), everything would be referred to an
             # off-centre frame: take the sharpest frame near the typical position and align again.
-            if attempt or not ok.any():
+            # (typical position from all usable frames, not only the 'ok' ones: those already
+            # depend on the overlap with the possibly off-centre reference)
+            base = (ncc >= min(med - 6 * mad, 0.9 * med)) & (q > 0) & ~gust
+            if attempt or not base.any():
                 break
-            my, mx = float(np.median(dy[ok])), float(np.median(dx[ok]))
+            my, mx = float(np.median(dy[base])), float(np.median(dx[base]))
             dist = np.hypot(dy - my, dx - mx)
             if dist[best] <= gthr and not gust[best]:
                 break
-            near = [int(i) for i in order if ok[i] and dist[i] <= gthr]
+            near = [int(i) for i in order if base[i] and dist[i] <= gthr]
             if not near:
                 break
             self.log(_('Sharpest frame %d lies %.0f px away from the typical position (wind gust?) '
