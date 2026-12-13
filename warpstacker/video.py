@@ -150,6 +150,11 @@ class AviVideo(_MemmapVideo):
                    (not color and len(sizes) and np.median(sizes) == 2 * npix))
         frame_bytes = npix * (3 if color else 2 if sixteen else 1)
         offs = [o for o, sz in offsets if sz >= frame_bytes]
+        # recording cut off (camera / disk stopped while writing): the last frame chunk can be
+        # declared complete but end beyond the end of the file -> skip such frames
+        n_all = len(offs)
+        offs = [o for o in offs if o + frame_bytes <= fsize]
+        self.skipped = n_all - len(offs)
         if not offs:
             raise VideoError(_('No image data found in the AVI'))
         # Uncompressed DIB (compression 0) is stored bottom-up if height > 0.
@@ -160,6 +165,8 @@ class AviVideo(_MemmapVideo):
         self.bit_depth = 16 if sixteen else 8
         self.format = '%s, %d bit%s' % (compression.decode('latin1').strip('\x00 ') or 'DIB',
                                          self.bit_depth, _(', colour') if color else '')
+        if self.skipped:
+            self.format += _(', %d incomplete frame(s) at the end skipped') % self.skipped
 
     def _walk(self, f, start, end, offsets, info, in_movi=False):
         pos = start

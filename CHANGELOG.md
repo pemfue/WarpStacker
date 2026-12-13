@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.6
+- Fixed: AVI whose recording was cut off (last frame chunk ends beyond the end of the file)
+  stopped with "cannot reshape array". Incomplete frames at the end are skipped and reported
+  in the log
+
 ## 0.15.5
 - Fixed: planet at the frame edge with moons in the field (Peter's Jupiter2): the result was cut
   to a strip as high as the planet (384 instead of 952 rows). The box that must never be cut is
