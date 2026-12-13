@@ -17,6 +17,7 @@ except ImportError:
     QT6 = False
 
 from . import __version__
+from .calibration import CalibrationError
 from .engine import Params, Stacker, Cancelled, save_tiff16
 from .cli import output_name
 from .video import open_video
@@ -382,6 +383,8 @@ class Worker(QtCore.QObject):
             except Cancelled:
                 self.log.emit(_('Cancelled.'))
                 break
+            except CalibrationError as ex:
+                self.log.emit(_('ERROR: %s\n%s') % (ex, ''))
             except Exception as ex:
                 self.log.emit(_('ERROR: %s\n%s') % (ex, traceback.format_exc()))
         self.finished.emit()
@@ -482,6 +485,35 @@ class MainWindow(QtWidgets.QMainWindow):
         od = QtWidgets.QHBoxLayout()
         od.addWidget(self.outdir)
         od.addWidget(b_out)
+        # calibration: dark / bias and flat (image, video or folder)
+        self.cal_dark = QtWidgets.QLineEdit()
+        self.cal_flat = QtWidgets.QLineEdit()
+        cal_rows = []
+        for le, tip in ((self.cal_dark, _('Dark or bias: one image (TIFF, FITS, ...), a video or a folder\n'
+                                          'of images (averaged). Same camera settings as the frames.')),
+                        (self.cal_flat, _('Flat: one image, a video or a folder of images (averaged).\n'
+                                          'Corrects dust shadows and vignetting.'))):
+            le.setPlaceholderText(_('none'))
+            le.setToolTip(tip)
+            le.setClearButtonEnabled(True)
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(le)
+            for icon, folder in ((QtWidgets.QStyle.StandardPixmap.SP_FileIcon if QT6
+                                  else QtWidgets.QStyle.SP_FileIcon, False),
+                                 (QtWidgets.QStyle.StandardPixmap.SP_DirIcon if QT6
+                                  else QtWidgets.QStyle.SP_DirIcon, True)):
+                b = QtWidgets.QToolButton()
+                b.setIcon(self.style().standardIcon(icon))
+                b.setToolTip(_('Choose a folder') if folder else _('Choose a file'))
+                b.clicked.connect(lambda checked=False, e=le, f=folder: self._choose_calib(e, f))
+                row.addWidget(b)
+            cal_rows.append(row)
+        self.cal_mode = QtWidgets.QComboBox()
+        self.cal_mode.addItems([_('offset only (bias)'), _('whole dark, pixel by pixel')])
+        self.cal_mode.setToolTip(_('Offset only: one number, the median of the dark / bias, is subtracted\n'
+                                   '(enough for short exposures). Whole dark: subtracted pixel by pixel\n'
+                                   '(also thermal signal and hot pixels of long exposures).\n'
+                                   'The dark is subtracted from the frames and from the flat.'))
 
         form = QtWidgets.QFormLayout()
         form.addRow(_('Mode'), self.mode)
@@ -502,9 +534,12 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(self.two_pass)
         form.addRow(_('Minimum overlap'), self.overlap)
         form.addRow(_('Crop edges below'), self.coverage)
+        form.addRow(_('Dark / bias'), cal_rows[0])
+        form.addRow(_('Subtract'), self.cal_mode)
+        form.addRow(_('Flat'), cal_rows[1])
         form.addRow(_('Output folder'), od)
         form.setVerticalSpacing(3)
-        for cb in (self.mode, self.bayer, self.debayer, self.derot, self.dsign):
+        for cb in (self.mode, self.bayer, self.debayer, self.derot, self.dsign, self.cal_mode):
             cb.setSizeAdjustPolicy(
                 QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon if QT6
                 else QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -634,6 +669,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.outdir.setText(s.value('outdir', ''))
         self.overlap.setValue(int(s.value('overlap', 60)))
         self.coverage.setValue(int(s.value('coverage', 70)))
+        self.cal_dark.setText(s.value('cal_dark', ''))
+        self.cal_flat.setText(s.value('cal_flat', ''))
+        self.cal_mode.setCurrentIndex(1 if s.value('cal_mode', 'offset') == 'dark' else 0)
 
     def save_settings(self):
         s = self.settings
@@ -656,6 +694,9 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('outdir', self.outdir.text())
         s.setValue('overlap', self.overlap.value())
         s.setValue('coverage', self.coverage.value())
+        s.setValue('cal_dark', self.cal_dark.text().strip())
+        s.setValue('cal_flat', self.cal_flat.text().strip())
+        s.setValue('cal_mode', 'dark' if self.cal_mode.currentIndex() == 1 else 'offset')
 
     def _bayer_value(self):
         return 'auto' if self.bayer.currentIndex() == 0 else self.bayer.currentText()
@@ -674,7 +715,10 @@ class MainWindow(QtWidgets.QMainWindow):
                       derotate=('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()],
                       derot_axis=None if self.axis.value() < -90 else self.axis.value(),
                       derot_sign=(0, 1, -1)[self.dsign.currentIndex()],
-                      derot_tilt=None if self.tilt.value() < -30.5 else self.tilt.value())
+                      derot_tilt=None if self.tilt.value() < -30.5 else self.tilt.value(),
+                      calib_dark=self.cal_dark.text().strip(),
+                      calib_flat=self.cal_flat.text().strip(),
+                      calib_dark_mode='dark' if self.cal_mode.currentIndex() == 1 else 'offset')
 
     # ---- files
     SORT_MODES = [('name', 'Name (A–Z)'), ('date_new', 'Date (newest first)'),
@@ -733,7 +777,13 @@ class MainWindow(QtWidgets.QMainWindow):
                 self, 'WarpStacker', _('The language changes after a restart of WarpStacker.'))
             i18n.set_language(old)
 
-    def _file_dialog(self, title, directory_mode=False):
+    def _choose_calib(self, edit, folder):
+        d = self._file_dialog(_('Dark / bias') if edit is self.cal_dark else _('Flat'),
+                              directory_mode=folder, any_file=True)
+        if d:
+            edit.setText(d[0])
+
+    def _file_dialog(self, title, directory_mode=False, any_file=False):
         """Qt's own dialog (the native GTK one also matched e.g. 'x.avi.txt' = ASIAir info files),
         detail view, sorted as chosen under Einstellungen."""
         F = QtWidgets.QFileDialog
@@ -742,6 +792,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if directory_mode:
             dlg.setFileMode(F.FileMode.Directory if QT6 else F.Directory)
             dlg.setOption(F.Option.ShowDirsOnly if QT6 else F.ShowDirsOnly, True)
+        elif any_file:
+            dlg.setFileMode(F.FileMode.ExistingFile if QT6 else F.ExistingFile)
         else:
             dlg.setFileMode(F.FileMode.ExistingFiles if QT6 else F.ExistingFiles)
             dlg.setNameFilter(VIDEO_FILTER)

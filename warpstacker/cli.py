@@ -5,6 +5,7 @@ import argparse
 import os
 import sys
 
+from .calibration import CalibrationError
 from .engine import Params, Stacker, save_tiff16
 from .i18n import _
 
@@ -75,6 +76,11 @@ def main(argv=None):
                    help=_('threshold for impact flashes in sigma (default 7)'))
     a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))
     a.add_argument('--fast', action='store_true', help=_('flow at quarter resolution'))
+    a.add_argument('--dark', default='',
+                   help=_('dark or bias: image, video or folder of images (averaged)'))
+    a.add_argument('--dark-mode', default='offset', choices=['offset', 'dark'],
+                   help=_('offset: subtract only the median of the dark (bias); dark: pixel by pixel'))
+    a.add_argument('--flat', default='', help=_('flat: image, video or folder of images (averaged)'))
     a.add_argument('-o', '--outdir')
     a.add_argument('--lang', choices=['en', 'de', 'es'], help=_('language of the messages (default: system)'))
     o = a.parse_args(argv)
@@ -87,7 +93,8 @@ def main(argv=None):
                    two_pass=o.two_pass, ref_first_video=not o.ref_all,
                    dispersion=not o.no_adc, track_moons=not o.no_moons,
                    derotate=o.derot, derot_axis=o.axis, derot_sign={'auto': 0, 'right': 1, 'left': -1, 'rechts': 1, 'links': -1}[o.sign],
-                   derot_tilt=o.tilt, impact_check=o.impacts, impact_sigma=o.impact_sigma)
+                   derot_tilt=o.tilt, impact_check=o.impacts, impact_sigma=o.impact_sigma,
+                   calib_dark=o.dark, calib_flat=o.flat, calib_dark_mode=o.dark_mode)
         last = {}
 
         def prog(stage, f):
@@ -96,7 +103,10 @@ def main(argv=None):
                 last[stage] = k
                 print('  %s %d %%' % (stage, k * 10), file=sys.stderr)
         s = Stacker(v, p, progress=prog, log=print)
-        img = s.run()
+        try:
+            img = s.run()
+        except CalibrationError as ex:
+            sys.exit(_('ERROR: %s\n%s') % (ex, ''))
         out = output_name(v, p, o.outdir)
         save_tiff16(out, img, s.video.bit_depth)
         print('->', out)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0
+- **Calibration with dark / bias and flat**: new settings "Dark / bias", "Subtract" and "Flat"
+  (CLI `--dark`, `--dark-mode offset|dark`, `--flat`). Each can be one image (TIFF, FITS, DNG …),
+  a video or a folder of images (averaged, at most 256 frames). "Offset only (bias)" subtracts the
+  median of the dark (one number), "whole dark" subtracts it pixel by pixel. The dark is
+  subtracted from the frames and from the flat, then the frames are divided by the flat,
+  normalised per Bayer colour (no colour change). Done on the raw frames before debayering and
+  before the hot / cold pixel search. Log: "Calibration: ..."
+
 ## 0.16.0
 - **Image folders**: a folder of single images (e.g. Sun / Moon series from a DSLR or mirrorless
   camera) is stacked like one video - button "Add image folder…", drag & drop of a folder without

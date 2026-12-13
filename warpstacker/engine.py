@@ -106,6 +106,9 @@ class Params:
                                          # pole visible (None = automatic: ephemeris + test)
         self.impact_check = False        # search all frames for impact flashes (planet, Moon)
         self.impact_sigma = 7.0          # detection threshold in sigma
+        self.calib_dark = ''             # dark / bias: image, video or folder ('' = none)
+        self.calib_flat = ''             # flat: image, video or folder ('' = none)
+        self.calib_dark_mode = 'offset'  # 'offset': subtract the median only, 'dark': per pixel
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise KeyError(k)
@@ -244,6 +247,9 @@ def _sharpness_map(m):
 def _raw(i):
     """Raw frame i with defect (hot / cold) pixels replaced."""
     raw = _G['video'].frame(i)
+    c = _G.get('calib')
+    if c is not None:
+        raw = c.apply(raw)
     d = _G.get('defects')
     if d is not None:
         ys, xs, ny, nx = d
@@ -252,7 +258,7 @@ def _raw(i):
     return raw
 
 
-def find_defects(video, frames, bayer, log=lambda s: None):
+def find_defects(video, frames, bayer, log=lambda s: None, calib=None):
     """Hot / cold pixels: pixels that deviate from their same-colour neighbours consistently in
     the same direction in many frames spread over the video (the scene moves, defects do not).
     Returns (ys, xs, neighbour_ys, neighbour_xs) or None."""
@@ -261,6 +267,8 @@ def find_defects(video, frames, bayer, log=lambda s: None):
     st = 1 if bayer == 'Mono' else 2
     for i in frames:
         r = video.frame(int(i))
+        if calib is not None:
+            r = calib.apply(r)
         if r.ndim == 3:
             return None
         r = r.astype(np.float32)
@@ -914,12 +922,22 @@ class Stacker:
         _G.clear()
         _G.update(video=v, p=p, thumb_size=(tw, th))
 
+        # dark / bias and flat
+        if p.calib_dark or p.calib_flat:
+            from .calibration import Calibration
+            f0 = v.frame(0)
+            c = Calibration(p.calib_dark, p.calib_flat, p.calib_dark_mode, f0.shape, f0.dtype,
+                            p.bayer, self.log)
+            _G['calib'] = c if c.active else None
+            self.info['calibration'] = dict(dark=p.calib_dark, flat=p.calib_flat,
+                                            mode=p.calib_dark_mode)
+
         # 0. hot / cold pixels
         if p.fix_defects:
             t = time.time()
             self.progress(_('Sensor defects'), 0.)
             fr = np.unique(np.linspace(0, N - 1, min(N, 60)).astype(int))
-            _G['defects'] = find_defects(v, fr, p.bayer, self.log)
+            _G['defects'] = find_defects(v, fr, p.bayer, self.log, _G.get('calib'))
             if _G['defects'] is None:
                 self.log(_('Sensor defects: none found'))
             self.info['defects'] = 0 if _G['defects'] is None else len(_G['defects'][0])

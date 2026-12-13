@@ -1,4 +1,4 @@
-# WarpStacker 0.16.0
+# WarpStacker 0.17.0
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -52,6 +52,8 @@ an orange arrow along the equator shows the direction of rotation (where the clo
 - **Image folders**: series of single images (TIFF, PNG, JPEG, FITS, camera raw DNG / CR2 / CR3 /
   NEF / ARW …) stacked like a video; further formats via small **reader plug-ins** in the folder
   `plugins` (see `plugins/README.txt`)
+- **Calibration** with dark / bias and flat (image, video or folder): offset only (median of the
+  bias) or whole dark pixel by pixel; flat normalised per Bayer colour (dust, vignetting)
 - Automatic hot/cold pixel removal (no dark frame needed)
 - Ranking by brightness normalised sharpness; best X % globally or **per image region**
 - Global alignment by phase correlation over the whole field (large jumps caused by wind)
@@ -118,6 +120,7 @@ Command line:
 | `--bayer auto\|RGGB\|…\|Mono`, `--debayer` | colour (auto: Bayer pattern from the SER header / ASIAir file) |
 | `--impacts`, `--impact-sigma 7` | search for impact flashes (planet and Moon mode), threshold in sigma |
 | `--no-defects`, `--no-moons`, `--no-adc`, `--no-warp`, `--fast` | switch steps off |
+| `--dark PATH`, `--dark-mode offset\|dark`, `--flat PATH` | calibration with dark / bias and flat (image, video or folder) |
 | `-o DIR`, `-p N`, `--lang en\|de\|es` | output folder, processes, language |
 
 Output: `<video>_warp_50.tif`; tags: `L` per region, `_2p` two passes, `_Nkombi` N videos
@@ -145,7 +148,7 @@ Default: the language of the system. Translations live in `warpstacker/i18n.py`
     warpstacker_gui.py     start the GUI
     warpstacker/           package: engine.py (stacking), video.py (AVI/SER), derotation.py,
                            dispersion.py, impact.py, gui.py, cli.py, i18n.py,
-                           about.py, imagefolder.py + readers/ (image folders)
+                           about.py, imagefolder.py + readers/ (image folders), calibration.py
     plugins/               reader plug-ins for further image formats (README.txt, example)
     packaging/             PyInstaller spec, entry scripts, smoke test
     tools/dng2ser.py       convert a DNG image series into a SER video
