@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.3
+- Planet mode: the canvas keeps the field of the recording and is only moved as far as needed
+  to contain the whole planet. Before, it was centred on the planet, so with the planet near the
+  frame edge the opposite part of the field was cut off - moons far from the planet disappeared
+  from the result and were not found by the moon search
+- Log: "Moons: N found, none moves noticeably (no tracking needed)" instead of "none to track"
+
+## 0.14.2
+- All impact files (report image, JSON, time curves, video clips) are written to the sub folder
+  **Impacts** of the output folder (created when needed) instead of next to the stack
+
 ## 0.14.1
 - Impact clips are now **debayered** (colour AVI, 24 bit) instead of the raw Bayer mosaic;
   mono videos stay grey (Y800); 16 bit data is scaled to 8 bit for the whole clip. The clip is

@@ -432,8 +432,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes'))
         self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes: planet mode on '
                                   'Jupiter / Saturn, Moon mode on the night side (earthshine).\n'
-                                  'Result in the log and as <name>_impact.png / .json next to the '
-                                  'stack.'))
+                                  'Result in the log and in the folder "Impacts" next to the stack '
+                                  '(report, time curves, video clips).'))
         self.derot = QtWidgets.QComboBox()
         self.derot.addItems([_('Off'), 'Jupiter', 'Saturn', 'Mars'])
         self.derot.setToolTip(_('Rotate the planet in every frame back to the time of the reference\n(time from file names / frame rate / SER time stamps)'))
@@ -987,6 +987,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_stacked(self, img, ref, info, out):
         imp = info.get('impact')
         if imp and imp.get('events_full'):
+            from .impact import IMPACT_DIR
             ev = imp['events_full'][0]
             mb = QtWidgets.QMessageBox(self)
             mb.setWindowTitle(_('Impact flash?'))
@@ -995,7 +996,7 @@ class MainWindow(QtWidgets.QMainWindow):
                          'in the log and in %s') % (
                 len(imp['events_full']), os.path.basename(out), ev['video_frame'], ev['peak_time_s'],
                 ev['z_peak'], ev['pos_frame_px'][0], ev['pos_frame_px'][1],
-                os.path.splitext(os.path.basename(out))[0] + '_impact.png'))
+                os.path.join(IMPACT_DIR, os.path.splitext(os.path.basename(out))[0] + '_impact.png')))
             mb.setModal(False)
             mb.show()
             self._impact_box = mb

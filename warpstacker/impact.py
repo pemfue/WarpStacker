@@ -209,6 +209,7 @@ def detect_on_aligned(stack, times, radius, fwhm=None, flash_s=0.15, window_s=No
 # Moon: flashes on the night side (earthshine). Frames are processed one by one (whole field),
 # the reference is the median of a sample of aligned frames, the noise is measured per frame in
 # the dark area and corrected by a map of the local variability.
+IMPACT_DIR = 'Impacts'   # sub folder of the output folder for all impact files
 MAX_CURVES = 10          # time curves / clips for at most this many events
 CURVE_S = 2.0            # Moon curves and video clips: +- this many seconds around the peak
 MOON_FWHM = 2.5          # flash size at half resolution (px), about 1" seeing at 0.18"/px
@@ -620,10 +621,12 @@ def write_clip(video, res, ev, base, bayer):
 
 
 def save_report(out_tif, res, log=print, video=None):
-    """Next to the stacked TIFF: <name>_impact.png (detection image + curve),
+    """In the folder "Impacts" next to the stacked TIFF: <name>_impact.png (detection image + curve),
     <name>_impact.json (events, settings, largest z per frame) and for every event (at most
     MAX_CURVES) a time curve <name>_impact_<k>.png and a short video clip of the raw frames."""
-    base = os.path.splitext(out_tif)[0] + '_impact'
+    folder = os.path.join(os.path.dirname(os.path.abspath(out_tif)), IMPACT_DIR)
+    os.makedirs(folder, exist_ok=True)
+    base = os.path.join(folder, os.path.splitext(os.path.basename(out_tif))[0] + '_impact')
     report_image(res, base + '.png')
     evs = res.get('events_full') or []
     files = []

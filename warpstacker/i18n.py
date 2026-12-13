@@ -502,7 +502,7 @@ DE = {
     'threshold for impact flashes in sigma (default 7)': 'Schwelle für Impakt-Blitze in Sigma (Standard 7)',
     # 0.13.0 impact check on the Moon
     'Search for impact flashes': 'Nach Impakt-Blitzen suchen',
-    'Checks ALL frames for short point-like flashes: planet mode on Jupiter / Saturn, Moon mode on the night side (earthshine).\nResult in the log and as <name>_impact.png / .json next to the stack.': 'Prüft ALLE Frames auf kurze punktförmige Blitze: im Planetenmodus auf Jupiter / Saturn, im Mondmodus auf der Nachtseite (Erdschein).\nErgebnis im Protokoll und als <Name>_impact.png / .json neben dem Stack.',
+    'Checks ALL frames for short point-like flashes: planet mode on Jupiter / Saturn, Moon mode on the night side (earthshine).\nResult in the log and in the folder "Impacts" next to the stack (report, time curves, video clips).': 'Prüft ALLE Frames auf kurze punktförmige Blitze: im Planetenmodus auf Jupiter / Saturn, im Mondmodus auf der Nachtseite (Erdschein).\nErgebnis im Protokoll und im Ordner „Impacts“ neben dem Stack (Bericht, Zeitkurven, Videoausschnitte).',
     'search all frames for impact flashes (planet: Jupiter / Saturn, Moon: night side)': 'alle Frames nach Impakt-Blitzen durchsuchen (Planet: Jupiter / Saturn, Mond: Nachtseite)',
     'Impact check: no dark (night) side in the image, nothing to search': 'Impakt-Prüfung: keine dunkle (Nacht-)Seite im Bild, nichts zu durchsuchen',
     'Impact check (Moon): %d frames, dark area %.0f %% of the image, flash size %.1f px, threshold %.1f sigma: %.1f s': 'Impakt-Prüfung (Mond): %d Frames, dunkle Fläche %.0f %% des Bildes, Blitzgröße %.1f px, Schwelle %.1f Sigma: %.1f s',
@@ -514,6 +514,8 @@ DE = {
     'frame %d, %.1f sigma': 'Frame %d, %.1f Sigma',
     'Impact clip could not be written: %s': 'Impakt-Videoausschnitt konnte nicht geschrieben werden: %s',
     'Impact check: time curves and video clips: %s': 'Impakt-Prüfung: Zeitkurven und Videoausschnitte: %s',
+    # 0.14.3
+    'Moons: %d found, none moves noticeably (no tracking needed)': 'Monde: %d gefunden, keiner bewegt sich merklich (keine Nachführung nötig)',
 }
 
 ES = {
@@ -965,7 +967,7 @@ ES = {
     'threshold for impact flashes in sigma (default 7)': 'umbral para destellos de impacto en sigma (por defecto 7)',
     # 0.13.0 impact check on the Moon
     'Search for impact flashes': 'Buscar destellos de impacto',
-    'Checks ALL frames for short point-like flashes: planet mode on Jupiter / Saturn, Moon mode on the night side (earthshine).\nResult in the log and as <name>_impact.png / .json next to the stack.': 'Revisa TODOS los fotogramas en busca de destellos puntuales breves: en modo planeta en Júpiter / Saturno, en modo Luna en el lado nocturno (luz cenicienta).\nResultado en el registro y como <nombre>_impact.png / .json junto al apilado.',
+    'Checks ALL frames for short point-like flashes: planet mode on Jupiter / Saturn, Moon mode on the night side (earthshine).\nResult in the log and in the folder "Impacts" next to the stack (report, time curves, video clips).': 'Revisa TODOS los fotogramas en busca de destellos puntuales breves: en modo planeta en Júpiter / Saturno, en modo Luna en el lado nocturno (luz cenicienta).\nResultado en el registro y en la carpeta «Impacts» junto al apilado (informe, curvas temporales, fragmentos de vídeo).',
     'search all frames for impact flashes (planet: Jupiter / Saturn, Moon: night side)': 'buscar destellos de impacto en todos los fotogramas (planeta: Júpiter / Saturno, Luna: lado nocturno)',
     'Impact check: no dark (night) side in the image, nothing to search': 'Búsqueda de impactos: no hay lado oscuro (nocturno) en la imagen, nada que buscar',
     'Impact check (Moon): %d frames, dark area %.0f %% of the image, flash size %.1f px, threshold %.1f sigma: %.1f s': 'Búsqueda de impactos (Luna): %d fotogramas, zona oscura %.0f %% de la imagen, tamaño del destello %.1f px, umbral %.1f sigma: %.1f s',
@@ -977,6 +979,8 @@ ES = {
     'frame %d, %.1f sigma': 'fotograma %d, %.1f sigma',
     'Impact clip could not be written: %s': 'No se pudo escribir el fragmento de vídeo del impacto: %s',
     'Impact check: time curves and video clips: %s': 'Búsqueda de impactos: curvas temporales y fragmentos de vídeo: %s',
+    # 0.14.3
+    'Moons: %d found, none moves noticeably (no tracking needed)': 'Lunas: %d encontradas, ninguna se mueve apreciablemente (no hace falta seguirlas)',
 }
 
 TABLES = {'de': DE, 'es': ES}

@@ -993,8 +993,9 @@ class Stacker:
         cy = float(np.median(dy[cand_sorted[:nsel]]))
         cx = float(np.median(dx[cand_sorted[:nsel]]))
         if p.mode == 'planet':
-            # planet in the middle of the canvas: with the median position the planet could lie
-            # partly outside the canvas when it drifts a lot between videos (cut off)
+            # the canvas keeps the field of the recording (moons far from the planet stay in the
+            # image) and is only moved as far as needed so that the planet lies completely
+            # inside it (it can drift a lot between videos)
             try:
                 mb = _canon(_half_mono(_raw(best), p.bayer), best).astype(np.float32)
                 mb = cv2.GaussianBlur(mb, (0, 0), 2.)
@@ -1002,9 +1003,20 @@ class Stacker:
                 ys_, xs_ = np.nonzero(mb > 0.3 * float(mb.max()))
                 if len(ys_):
                     Hf, Wf = 2 * mb.shape[0], 2 * mb.shape[1]
-                    py = 2. * (ys_.min() + ys_.max()) / 2. + float(dy[best])
-                    px = 2. * (xs_.min() + xs_.max()) / 2. + float(dx[best])
-                    cy, cx = py - Hf / 2., px - Wf / 2.
+                    # planet box in canvas coordinates (canvas pos = frame pos + d_best - o)
+                    y0p, y1p = 2. * ys_.min() + float(dy[best]), 2. * ys_.max() + float(dy[best])
+                    x0p, x1p = 2. * xs_.min() + float(dx[best]), 2. * xs_.max() + float(dx[best])
+                    m = 0.15 * max(y1p - y0p, x1p - x0p) + 16.
+
+                    def fit(o, a, b, n):
+                        if b - a + 2 * m >= n:            # planet larger than the canvas
+                            return (a + b) / 2. - n / 2.
+                        if a - o < m:
+                            return a - m
+                        if b - o > n - m:
+                            return b - (n - m)
+                        return o
+                    cy, cx = fit(cy, y0p, y1p, Hf), fit(cx, x0p, x1p, Wf)
             except Exception:
                 pass
         oy, ox = int(round(cy)), int(round(cx))
@@ -1504,7 +1516,8 @@ class Stacker:
             self.log(_('Moon at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f')
                      % (m[0], m[1], m[5], m[6]))
         if not moons:
-            self.log(_('Moons: none to track') if n_static else _('Moons: none found'))
+            self.log(_('Moons: %d found, none moves noticeably (no tracking needed)') % n_static
+                     if n_static else _('Moons: none found'))
             return None
         self.log(_('Moons: %d found and tracked (%.1f s)') % (len(moons), time.time() - t))
         self.info['moons'] = [(m[0], m[1], m[5], m[6]) for m in moons]
