@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.4
+- Global alignment: if the sharpest frame (reference of the alignment) is a wind gust frame or
+  lies far from the typical position, the alignment is repeated against the sharpest frame near
+  the typical position (logged). Before, all frames were referred to the off-centre frame
+
 ## 0.15.3
 - Alignment tab: wind gust frames are orange (red = rejected for too little overlap or poor
   correlation, i.e. smeared); the plot is centred on the typical position of the used frames

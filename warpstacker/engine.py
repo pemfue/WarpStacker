@@ -990,29 +990,45 @@ class Stacker:
         order = np.argsort(-q)
         order = order[(order >= ref_lo) & (order < ref_hi)]
         best = int(order[0])
-        tref = cv2.GaussianBlur(thumbs[best].astype(np.float32), (0, 0), 1.0)
-        twin = _tukey(tref.shape)
-        _G.update(thumbs=thumbs, tref=tref, twin=twin,
-                  tref_f=_ref_fft(_planet_only(tref) if p.mode == 'planet' else tref, twin))
-        al = self._pool_map(_align_thumb, list(range(N)), _('Global alignment'), chunks=32)
-        al.sort(key=lambda r: r[0])
-        dy = np.array([r[1] for r in al]) * tsc_y
-        dx = np.array([r[2] for r in al]) * tsc_x
-        ncc = np.array([r[3] for r in al])
-        ov = np.array([r[4] for r in al])
-        gains = np.array([r[5] for r in al]) if p.normalize else np.ones(N)
-        gains = np.clip(gains, 0.3, 3.)
-        med = np.median(ncc)
-        mad = np.median(np.abs(ncc - med)) + 1e-3
-        ok = (ov >= p.min_overlap) & (ncc >= min(med - 6 * mad, 0.9 * med)) & (q > 0)
-        # wind gusts: frames that jump far away from the running position for a short time and
-        # come back (a slow drift of the object is allowed). They would shrink the common field.
-        gust, gthr = _gust_frames(dy, dx, getattr(v, 'starts', None), H, W)
-        gust &= ok
+        for attempt in range(2):
+            tref = cv2.GaussianBlur(thumbs[best].astype(np.float32), (0, 0), 1.0)
+            twin = _tukey(tref.shape)
+            _G.update(thumbs=thumbs, tref=tref, twin=twin,
+                      tref_f=_ref_fft(_planet_only(tref) if p.mode == 'planet' else tref, twin))
+            al = self._pool_map(_align_thumb, list(range(N)), _('Global alignment'), chunks=32)
+            al.sort(key=lambda r: r[0])
+            dy = np.array([r[1] for r in al]) * tsc_y
+            dx = np.array([r[2] for r in al]) * tsc_x
+            ncc = np.array([r[3] for r in al])
+            ov = np.array([r[4] for r in al])
+            gains = np.array([r[5] for r in al]) if p.normalize else np.ones(N)
+            gains = np.clip(gains, 0.3, 3.)
+            med = np.median(ncc)
+            mad = np.median(np.abs(ncc - med)) + 1e-3
+            ok = (ov >= p.min_overlap) & (ncc >= min(med - 6 * mad, 0.9 * med)) & (q > 0)
+            # wind gusts: frames that jump far away from the running position for a short time and
+            # come back (a slow drift of the object is allowed). They would shrink the common field.
+            gust, gthr = _gust_frames(dy, dx, getattr(v, 'starts', None), H, W)
+            gust &= ok
+            ok &= ~gust
+            # the sharpest frame is the reference of the alignment. If it was taken during a
+            # wind gust (or far from the typical position), everything would be referred to an
+            # off-centre frame: take the sharpest frame near the typical position and align again.
+            if attempt or not ok.any():
+                break
+            my, mx = float(np.median(dy[ok])), float(np.median(dx[ok]))
+            dist = np.hypot(dy - my, dx - mx)
+            if dist[best] <= gthr and not gust[best]:
+                break
+            near = [int(i) for i in order if ok[i] and dist[i] <= gthr]
+            if not near:
+                break
+            self.log(_('Sharpest frame %d lies %.0f px away from the typical position (wind gust?) '
+                       '- alignment again against frame %d') % (best, float(dist[best]), near[0]))
+            best = near[0]
         if gust.any():
             self.log(_('Wind gusts: %d frames rejected (more than %.0f px away from the position '
                        'of the neighbouring frames)') % (int(gust.sum()), gthr))
-            ok &= ~gust
         self.log(_('Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected')
                  % (time.time() - t, float(np.hypot(dy, dx).max()), int((~ok).sum()), N))
         del _G['thumbs']
