@@ -312,10 +312,10 @@ DE = {
         'TIFF konnte nicht geschrieben werden: %s',
     'The language changes after a restart of WarpStacker.':
         'Die Sprache wechselt nach einem Neustart von WarpStacker.',
-    'The reference appears after stacking':
-        'Referenz erscheint nach dem Stacken',
-    'The result appears after stacking':
-        'Ergebnis erscheint nach dem Stacken',
+    'The reference appears during stacking':
+        'Referenz erscheint während des Stackens',
+    'The result appears during stacking (with two passes already after pass 1)':
+        'Ergebnis erscheint während des Stackens (bei zwei Durchläufen schon nach dem 1.)',
     'The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).':
         'Videos werden nach Namen sortiert und zusammen gestackt.\nDie Referenz kommt nur aus dem ersten Video (Rotation).',
     'Tilt of the polar axis towards Earth (planetocentric latitude of Earth).\n> 0: the upper pole in the image is tilted towards us.\nautomatic: amount from the built-in ephemeris (date from the\nfile name), which pole faces us is tested while stacking.':
@@ -773,10 +773,10 @@ ES = {
         'No se pudo escribir el TIFF: %s',
     'The language changes after a restart of WarpStacker.':
         'El idioma cambia al reiniciar WarpStacker.',
-    'The reference appears after stacking':
-        'La referencia aparece tras el apilado',
-    'The result appears after stacking':
-        'El resultado aparece tras el apilado',
+    'The reference appears during stacking':
+        'La referencia aparece durante el apilado',
+    'The result appears during stacking (with two passes already after pass 1)':
+        'El resultado aparece durante el apilado (con dos pasadas ya tras la 1.ª)',
     'The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).':
         'Los vídeos se ordenan por nombre y se apilan juntos.\nLa referencia procede de un solo vídeo (rotación).',
     'Tilt of the polar axis towards Earth (planetocentric latitude of Earth).\n> 0: the upper pole in the image is tilted towards us.\nautomatic: amount from the built-in ephemeris (date from the\nfile name), which pole faces us is tested while stacking.':

@@ -1096,6 +1096,9 @@ class Stacker:
         shifts = np.stack([dy + oy, dx + ox], 1)
         self.info.update(gust=gust, n_frames=N, n_valid=len(cand), n_stack=nsel, best=best,
                          quality=q, ok=ok, dy=dy, dx=dx, ncc=ncc)
+        # intermediate results for the GUI (shown before the stacking has finished)
+        self.notify('alignment', dict(quality=q.copy(), ok=ok.copy(), dx=dx.copy(), dy=dy.copy(),
+                                      gust=gust.copy(), n_stack=nsel, n_valid=len(cand)))
 
         # local selection weights per region (tile grid in canvas coordinates)
         wgrid = None
@@ -1143,6 +1146,7 @@ class Stacker:
         ref = acc / np.maximum(wa, 1e-3)
         ref[wa < 0.5] = ref[wa >= 0.5].mean() if (wa >= 0.5).any() else 0
         self.reference = ref
+        self.notify('reference', ref.copy())
         self.log(_('Reference from %d frames%s: %.1f s')
                  % (nref, ref_note, time.time() - t))
         self._check()
@@ -1169,6 +1173,7 @@ class Stacker:
             if r2 is not None:
                 ref = r2
             self.reference = ref
+            self.notify('reference', ref.copy())
         if self.info.get('impact'):
             try:
                 self._impact_extras(self.info['impact'], times)
@@ -1191,12 +1196,14 @@ class Stacker:
             if k == 1:
                 full = acc / np.maximum(wacc, 1e-6)[..., None] if acc.ndim == 3 else \
                     acc / np.maximum(wacc, 1e-6)
+                self.notify('pass1', full.astype(np.float32))
                 mono = full.mean(2) if full.ndim == 3 else full
                 ref = cv2.resize(mono[:hh * 2, :hw * 2], (hw, hh), interpolation=cv2.INTER_AREA)
                 cov = cv2.resize((wacc > 0).astype(np.float32)[:hh * 2, :hw * 2], (hw, hh),
                                  interpolation=cv2.INTER_AREA)
                 ref[cov < 0.99] = ref[cov >= 0.99].mean() if (cov >= 0.99).any() else 0
                 self.reference = ref
+                self.notify('reference', ref.copy())
                 self.log(_('Pass 2: new reference from the warp corrected stack'))
             stage = _('Stacking') if passes == 1 else _('Stacking %d/2') % (k + 1)
             acc, wacc = self._stack(ref, selected, wgrid, H, W, hh, hw, stage)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.8
+- GUI shows intermediate results while stacking: Ranking and Alignment right after the global
+  alignment, the Reference as soon as it is built, and with two passes the result of pass 1
+  (Peter's wish)
+
 ## 0.15.7
 - Fixed (Peter's Mars 2025-02-19, 8802 frames: 8597 rejected, Mars cut off in a corner): the
   check whether the sharpest frame lies far from the typical position used only the frames

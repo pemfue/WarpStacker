@@ -557,8 +557,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # --- right: previews + log
         self.tabs = QtWidgets.QTabWidget()
         self.v_frame = ImageView(_('Choose a video'))
-        self.v_ref = ImageView(_('The reference appears after stacking'))
-        self.v_result = ImageView(_('The result appears after stacking'))
+        self.v_ref = ImageView(_('The reference appears during stacking'))
+        self.v_result = ImageView(_('The result appears during stacking (with two passes already after pass 1)'))
         self.p_rank = Plot('rank')
         self.p_shift = Plot('shift')
         self.tabs.addTab(self.v_frame, _('Frame'))
@@ -973,6 +973,25 @@ class MainWindow(QtWidgets.QMainWindow):
     def on_note(self, key, value):
         if key == 'derotation' and value.get('user'):
             self._remember_direction(value['user'])
+        # intermediate results: tabs filled while stacking is still running
+        elif key == 'alignment':
+            self._show_alignment(value)
+        elif key == 'reference':
+            self.v_ref.set_image(value)
+        elif key == 'pass1':
+            self.v_result.set_image(value)
+
+    def _show_alignment(self, info):
+        label = (_('%d of %d frames') % (info['n_stack'], info['n_valid'])
+                 + (_(' (per region)') if self.local.isChecked() else ''))
+        okm = np.asarray(info['ok'])
+        qv = np.asarray(info['quality'])
+        k = max(len(qv) // 10, 1)
+        trend = 100. * (1. - np.median(qv[okm][-k:]) / (np.median(qv[okm][:k]) + 1e-12)) \
+            if okm.sum() > 20 else 0.
+        self.p_rank.set_data(quality=qv[okm], n_stack=info['n_stack'], label=label,
+                             index=np.nonzero(okm)[0], n_frames=len(qv), trend=trend)
+        self.p_shift.set_data(dx=info['dx'], dy=info['dy'], ok=info['ok'], gust=info.get('gust'))
 
     def on_stacked(self, img, ref, info, out):
         imp = info.get('impact')
@@ -1005,16 +1024,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                         _(' (lower pole towards us)'))), sg)
             if d.get('user'):
                 self._remember_direction(d['user'])
-        label = (_('%d of %d frames') % (info['n_stack'], info['n_valid'])
-                 + (_(' (per region)') if self.local.isChecked() else ''))
-        okm = np.asarray(info['ok'])
-        qv = np.asarray(info['quality'])
-        k = max(len(qv) // 10, 1)
-        trend = 100. * (1. - np.median(qv[okm][-k:]) / (np.median(qv[okm][:k]) + 1e-12)) \
-            if okm.sum() > 20 else 0.
-        self.p_rank.set_data(quality=qv[okm], n_stack=info['n_stack'], label=label,
-                             index=np.nonzero(okm)[0], n_frames=len(qv), trend=trend)
-        self.p_shift.set_data(dx=info['dx'], dy=info['dy'], ok=info['ok'], gust=info.get('gust'))
+        self._show_alignment(info)
         self.tabs.setCurrentWidget(self.v_result)
         self.setWindowTitle('%s – %s' % (self.title, os.path.basename(out)))
 
