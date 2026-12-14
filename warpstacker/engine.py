@@ -237,6 +237,35 @@ def _overlap_ncc(ref, img, dy, dx):
     return float((a * b).sum()) / den, (y1 - y0) * (x1 - x0) / float(h * w)
 
 
+def _noise_ratio():
+    """Laplacian energy of white noise after the 1 px Gaussian of _sharpness_map relative to
+    the Laplacian energy of the unsmoothed noise (to remove the noise part of the sharpness)."""
+    n = np.random.default_rng(1).normal(0, 1, (256, 256)).astype(np.float32)
+    a = cv2.Laplacian(cv2.GaussianBlur(n, (0, 0), 1.0), cv2.CV_32F)[4:-4, 4:-4]
+    b = cv2.Laplacian(n, cv2.CV_32F)[4:-4, 4:-4]
+    return float((a * a).mean() / (b * b).mean())
+
+
+NOISE_RATIO = _noise_ratio()
+
+
+def recommend_percent(q, qn, n_min=50):
+    """Suggested percentage of best frames: the frames whose sharpness without the noise part
+    reaches 80 % of the best 5 %, but at least n_min frames. None if not determinable."""
+    qs = np.maximum(np.asarray(q, float) - np.asarray(qn, float), 0)
+    qs = np.sort(qs[np.asarray(q) > 0])[::-1]
+    n = len(qs)
+    if n < 20:
+        return None
+    top = float(qs[:max(1, n // 20)].mean())
+    if top <= 0:
+        return None
+    k = int((qs >= 0.8 * top).sum())
+    k = max(k, min(n_min, n))
+    pc = 100. * k / n
+    return int(np.clip(5 * round(pc / 5.), 10, 100))
+
+
 def _sharpness_map(m):
     """Brightness normalised Laplacian energy of a mono image (half res)."""
     s = cv2.GaussianBlur(m, (0, 0), 1.0)
@@ -324,6 +353,7 @@ def _analyse(i):
     h, w = m.shape
     mean = float(m.mean())
     touch = False
+    qn = 0.                              # noise part of q
     if p.mode == 'planet':
         thr = 0.25 * float(s.max())
         mask = s > thr
@@ -336,10 +366,15 @@ def _analyse(i):
             mask = cv2.erode(mask.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
             b = float(s[mask].mean()) if mask.any() else 1.
             q = float(e[mask].mean()) / (b * b + 1e-6) if mask.any() else 0.
+            if mask.any():
+                l0 = cv2.Laplacian(m, cv2.CV_32F)
+                qn = NOISE_RATIO * float((l0[mask] ** 2).mean()) / (b * b + 1e-6)
     else:
         by, bx = h // 20, w // 20
         b = float(s[by:h - by, bx:bx + w - 2 * bx].mean())
         q = float(e[by:h - by, bx:w - bx].mean()) / (b * b + 1e-6)
+        l0 = cv2.Laplacian(m[by:h - by, bx:w - bx], cv2.CV_32F)
+        qn = NOISE_RATIO * float((l0 * l0).mean()) / (b * b + 1e-6)
     # tile map (tile in full res px -> half res T/2)
     t2 = max(p.tile // 2, 4)
     # grid covers the whole frame (last row / column padded by reflection)
@@ -353,7 +388,7 @@ def _analyse(i):
     else:
         qmap = np.zeros((1, 1), np.float32)
     thumb = cv2.resize(m, tsz, interpolation=cv2.INTER_AREA)
-    return i, q, mean, thumb.astype(np.float16), qmap, touch
+    return i, q, mean, thumb.astype(np.float16), qmap, touch, qn
 
 
 # ---- stage 2: global alignment of the thumbnails --------------------------------------------
@@ -968,6 +1003,7 @@ class Stacker:
         thumbs = [r[3] for r in res]
         qmaps = np.array([r[4] for r in res])
         touch = np.array([r[5] for r in res])
+        qnoise = np.array([r[6] for r in res])
         del res
         self.log(_('Analysis: %.1f s') % (time.time() - t))
         # planet mode: frames in which the planet is cut off by the frame edge are rejected
@@ -1151,7 +1187,15 @@ class Stacker:
             wgrid = {int(i): cv2.GaussianBlur(Wt[i], (0, 0), 0.7) for i in used}
             self.log(_('Local selection: %d regions, %d frames involved (%.1f s)')
                      % (gh * gw, len(used), time.time() - t))
+        rec = recommend_percent(q[cand], qnoise[cand])
+        if rec is not None:
+            self.log(_('Best frames: about %d %% recommended for this recording (frames with at least '
+                       '80 %% of the top sharpness, noise removed); set: %.0f %%')
+                     % (rec, p.select_percent))
+            self.info['recommended_percent'] = rec
         self.info['selected'] = selected
+        self.info['quality'] = q.copy()
+        self.info['ok'] = ok.copy()
         self._check()
 
         # 4. reference: mean of the best frames (half res mono), fine aligned
@@ -1474,7 +1518,9 @@ class Stacker:
         fitted with a straight line (quadratic for long recordings)."""
         t = time.time()
         sel = np.sort(np.asarray(selected))
-        K = int(np.clip(len(sel) // 40, 3, 12))
+        # segments: at least 6 (with 3 the straight line fit has one degree of freedom only, the
+        # motion error comes out huge and a bright moon of a short clip was reported as 'none')
+        K = int(np.clip(len(sel) // 15, 3, 12))
         segs = [list(a) for a in np.array_split(sel, K)]
         res = self._pool_map(_segment_mean, segs, _('Searching moons'), chunks=1)
         res.sort(key=lambda r: r[1])
@@ -1616,9 +1662,17 @@ class Stacker:
                             np.polyval(py, t1_) - np.polyval(py, t0_))
             snr = float(np.median(pts[:, 4])) / np.sqrt(len(sel) / K)
             if move < max(0.3, 3. * s_move):
+                iy = int(np.clip(round(y_ref), 0, dist_planet.shape[0] - 1))
+                ix = int(np.clip(round(x_ref), 0, dist_planet.shape[1] - 1))
+                if s_move >= 0.5 and (float(np.median(pts[:, 4])) < 8. or dist_planet[iy, ix] < 16.):
+                    continue                # weak or right at the limb: probably no moon
+                n_static += 1
                 if s_move < 0.5:
-                    n_static += 1
                     self.log(_('Moon at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed') % (x_ref, y_ref, move, s_move))
+                else:
+                    self.log(_('Moon at x=%.0f y=%.0f: motion not measurable in this short / '
+                               'unsteady recording (%.1f ± %.1f px), not tracked')
+                             % (x_ref, y_ref, move, s_move))
                 continue                    # does not move (measurably): nothing to correct
             # plausible speed: moons move at most ~1 planet radius per hour relative to the planet
             if move > 1.5 * p_r * (t1_ - t0_) / 3600. + 1. + 3. * s_move:

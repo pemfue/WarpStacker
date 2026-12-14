@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.1
+- Log suggests a percentage of best frames for the recording ("Best frames: about 25 %
+  recommended ..."): frames whose sharpness without the noise part reaches 80 % of the best 5 %,
+  at least 50 frames. Only a suggestion, the setting is not changed. (Test with Peter's bad-seeing
+  Jupiter: 25 % gave about 10 % more fine-detail contrast than 75 %; the region size made no
+  difference, 64 px stays.)
+- Moon search in short clips: at least 6 time segments instead of 3 (with 3 the motion error was
+  so large that clearly visible moons ended as "Moons: none found"); moons whose motion cannot
+  be measured are now reported ("motion not measurable ..., not tracked")
+
 ## 0.17.0
 - **Calibration with dark / bias and flat**: new settings "Dark / bias", "Subtract" and "Flat"
   (CLI `--dark`, `--dark-mode offset|dark`, `--flat`). Each can be one image (TIFF, FITS, DNG …),
