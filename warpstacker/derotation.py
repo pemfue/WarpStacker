@@ -81,6 +81,44 @@ def sub_earth_latitude(planet, unix_time):
     return math.degrees(math.asin(float(-np.dot(pole, u))))
 
 
+# prime meridians (IAU WGCCRE 2015): W0 [deg], rate [deg/day], d = days from J2000 (TDB)
+_MERIDIAN = {
+    'Jupiter': (('I', 67.1, 877.900), ('II', 43.3, 870.270), ('III', 284.95, 870.5360000)),
+    'Saturn': (('III', 38.90, 810.7939024),),
+    'Mars': (('', 176.630, 350.89198226),),
+}
+
+
+def central_meridian(planet, unix_time):
+    """Longitude (west, planetographic; for Jupiter System I, II and III) of the central
+    meridian seen from Earth at unix_time (UTC): list of (system, degrees). Light time included,
+    accuracy about 0.1-0.2 deg."""
+    jd = unix_time / 86400. + 2440587.5 + 69.2 / 86400.          # TT ~ UTC + 69 s
+    T = (jd - 2451545.0) / 36525.
+    g = _helio(planet, T) - _helio('Earth', T)
+    tau = float(np.linalg.norm(g)) * 499.00478 / 86400.        # light time [days]
+    T2 = T - tau / 36525.
+    g = _helio(planet, T2) - _helio('Earth', T)                # planet when the light left it
+    eps = math.radians(23.43928)
+    g = np.array([g[0], g[1] * math.cos(eps) - g[2] * math.sin(eps),
+                  g[1] * math.sin(eps) + g[2] * math.cos(eps)])
+    s = -g / np.linalg.norm(g)                                  # planet -> Earth
+    ra0, dra, de0, dde = _POLE[planet]
+    ra, de = math.radians(ra0 + dra * T2), math.radians(de0 + dde * T2)
+    pole = np.array([math.cos(de) * math.cos(ra), math.cos(de) * math.sin(ra), math.sin(de)])
+    q = np.cross([0., 0., 1.], pole)                            # node of the planet equator
+    q /= np.linalg.norm(q)
+    lam = math.degrees(math.atan2(float(np.dot(np.cross(pole, q), s)), float(np.dot(q, s))))
+    d = jd - tau - 2451545.0
+    return [(name, (w0 + rate * d - lam) % 360.) for name, w0, rate in _MERIDIAN[planet]]
+
+
+def central_meridian_text(planet, unix_time):
+    """'CM I 268.1°, II 72.7°, III 80.2°' style text (system names only for Jupiter / Saturn)."""
+    parts = ['%s%.1f°' % (n + ' ' if n else '', v) for n, v in central_meridian(planet, unix_time)]
+    return ', '.join(parts)
+
+
 def image_sign(geom):
     """+1 if the body direction +e (equator, front side) points to the right in the image
     (with a horizontal axis: downwards), else -1. User direction = body sign * image_sign."""

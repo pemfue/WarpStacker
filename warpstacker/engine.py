@@ -1431,6 +1431,21 @@ class Stacker:
         else:
             tilts = (float(p.derot_tilt),)
             self.log(_('Derotation: tilt of the axis towards Earth %+.1f° (given)') % p.derot_tilt)
+        self._cm = None
+        # central meridian at the reference time (for the grid and for WinJUPOS etc.)
+        try:
+            from .rectime import recording_start
+            t0, src, ok = recording_start(self.path)
+            if ok:
+                t_cm = t0 + (t_ref - float(times.min()))
+                cm = derotation.central_meridian_text(p.derotate, t_cm)
+                self._cm = (cm, t_cm)
+                self.log(_('Central meridian at the reference time %s UTC (%s): %s') % (
+                    time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t_cm)), src, cm))
+            else:
+                self.log(_('Central meridian: no recording time found (only the file date)'))
+        except Exception as ex:                         # never stop stacking for this
+            self.log(_('Central meridian not computed: %s') % ex)
         geom_h = derotation.estimate(ref, p.derotate, p.derot_axis, tilts[0])
         geom = geom_h.scaled(0.5)                       # full res canvas coordinates
         self.log(_('Derotation %s: recording time %.1f min (time from %s), rotation %.1f°, axis %.1f°%s, radius %.0f px')
@@ -1501,6 +1516,8 @@ class Stacker:
         self.info['derotation'] = dict(axis=geom.axis_deg, re=geom.re, sign=sign,
                                        direction=dir_word(sign), user=sign * img_s,
                                        minutes=span / 60., tilt=tilt)
+        if self._cm:
+            self.info['derotation'].update(cm=self._cm[0], cm_time=self._cm[1])
         self.notify('derotation', dict(self.info['derotation']))
         # reference again, now derotated
         _G.pop('coarse_ref', None)

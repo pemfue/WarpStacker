@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.4
+- **Central meridian** (Peter's wish): in the planet grid (Frame and Reference tab) the central
+  meridian is drawn thick and labelled with its longitude - Jupiter System I, II and III, Saturn
+  System III, Mars - computed from the built-in ephemeris and the IAU rotation models (light
+  time included, about 0.1-0.3°). The log gives it for the reference time ("Central meridian at
+  the reference time ... UTC"), e.g. for WinJUPOS. Time of the recording: settings file
+  (.avi.txt), file name, image EXIF / FITS, or the SER header (new). With only the file date no
+  longitude is given (it may be the time of copying; Jupiter turns 36° per hour)
+- Fixed: the mouse wheel over a number field or drop-down list in the settings panel changed the
+  setting while scrolling the panel (e.g. "Tilt towards Earth" jumped from "automatic" to
+  -30.0°, and the changed value was saved). The wheel now scrolls the panel; it changes a
+  setting only after the field has been clicked
+
 ## 0.17.3
 - **Fix: only about half of the frames read from ASIAir OpenDML AVIs** (> 4 GB raw, several
   RIFF segments). The ASIAir enters the AVIX segment sizes wrongly (8 bytes too large, the last

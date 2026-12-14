@@ -550,6 +550,17 @@ DE = {
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Beste Bilder: etwa %d %% empfohlen für diese Aufnahme (Bilder mit mindestens 80 %% der Spitzenschärfe, ohne Rauschanteil); eingestellt: %.0f %%',
     'select per image region (default)': 'Auswahl pro Bildregion (Standard)',
     'select whole frames only (no selection per image region)': 'nur ganze Bilder auswählen (keine Auswahl pro Bildregion)',
+    'Central meridian %s at %s UTC (%s)': 'Zentralmeridian %s um %s UTC (%s)',
+    'Central meridian %s at %s UTC (reference)': 'Zentralmeridian %s um %s UTC (Referenz)',
+    'Central meridian at the reference time %s UTC (%s): %s':
+        'Zentralmeridian zur Referenzzeit %s UTC (%s): %s',
+    'Central meridian not computed: %s': 'Zentralmeridian nicht berechnet: %s',
+    'time from %s': 'Zeit aus %s',
+    'time from file name': 'Zeit aus dem Dateinamen',
+    'now': 'jetzt',
+    'time from SER header': 'Zeit aus dem SER-Dateikopf',
+    'Central meridian: no recording time found (only the file date)':
+        'Zentralmeridian: keine Aufnahmezeit gefunden (nur Dateidatum)',
 }
 
 ES = {
@@ -1049,6 +1060,17 @@ ES = {
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Mejores imágenes: se recomienda aprox. %d %% para esta grabación (imágenes con al menos el 80 %% de la nitidez máxima, sin ruido); ajustado: %.0f %%',
     'select per image region (default)': 'selección por región de la imagen (por defecto)',
     'select whole frames only (no selection per image region)': 'seleccionar solo imágenes completas (sin selección por región)',
+    'Central meridian %s at %s UTC (%s)': 'Meridiano central %s a las %s UTC (%s)',
+    'Central meridian %s at %s UTC (reference)': 'Meridiano central %s a las %s UTC (referencia)',
+    'Central meridian at the reference time %s UTC (%s): %s':
+        'Meridiano central en la hora de referencia %s UTC (%s): %s',
+    'Central meridian not computed: %s': 'Meridiano central no calculado: %s',
+    'time from %s': 'hora de %s',
+    'time from file name': 'hora del nombre del archivo',
+    'now': 'ahora',
+    'time from SER header': 'hora del encabezado SER',
+    'Central meridian: no recording time found (only the file date)':
+        'Meridiano central: no se encontró la hora de grabación (solo la fecha del archivo)',
 }
 
 TABLES = {'de': DE, 'es': ES}

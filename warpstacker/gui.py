@@ -21,6 +21,7 @@ from .calibration import CalibrationError
 from .engine import Params, Stacker, Cancelled, save_tiff16
 from .cli import output_name
 from .video import open_video
+from .rectime import recording_start
 from . import i18n
 from .i18n import _
 
@@ -131,6 +132,23 @@ class _SizeProxy(QtCore.QIdentityProxyModel):
         return super().headerData(section, orientation, role)
 
 
+class WheelGuard(QtCore.QObject):
+    """Mouse wheel over a number field / drop-down list in the scrolling settings panel scrolls
+    the panel instead of silently changing the setting (e.g. 'Tilt towards Earth' left
+    'automatic'). The wheel changes a value only after the field was clicked."""
+
+    def __init__(self, parent, scrollbar):
+        super().__init__(parent)
+        self.scrollbar = scrollbar
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == (QtCore.QEvent.Type.Wheel if QT6 else QtCore.QEvent.Wheel) \
+                and not obj.hasFocus():
+            QtCore.QCoreApplication.sendEvent(self.scrollbar, ev)
+            return True
+        return False
+
+
 class ImageView(QtWidgets.QLabel):
     def __init__(self, text=''):
         super().__init__(text)
@@ -144,12 +162,14 @@ class ImageView(QtWidgets.QLabel):
         self._geom = None
         self._update()
 
-    def set_geometry(self, geom, label='', rot=None):
+    def set_geometry(self, geom, label='', rot=None, cm=''):
         """Overlay: planet outline, polar axis and a 15° grid (geom in image pixel coords).
-        rot: +1 / -1 = direction of rotation along +e / -e (arrow), None = unknown."""
+        rot: +1 / -1 = direction of rotation along +e / -e (arrow), None = unknown.
+        cm: longitude text of the central meridian."""
         self._geom = geom
         self._geom_label = label
         self._geom_rot = rot
+        self._geom_cm = cm
         self._update()
 
     def resizeEvent(self, e):
@@ -163,14 +183,16 @@ class ImageView(QtWidgets.QLabel):
         g = getattr(self, '_geom', None)
         if g is not None:
             s = pm.width() / self._pix.width()
-            draw_geometry(pm, g, s, getattr(self, '_geom_label', ''), getattr(self, '_geom_rot', None))
+            draw_geometry(pm, g, s, getattr(self, '_geom_label', ''), getattr(self, '_geom_rot', None),
+                          getattr(self, '_geom_cm', ''))
         self.setPixmap(pm)
 
 
-def draw_geometry(pm, g, s, label='', rot=None):
+def draw_geometry(pm, g, s, label='', rot=None, cm=''):
     """Draw outline, grid (every 15°) and polar axis of the planet onto pixmap pm (scale s).
     The grid follows the tilt of the axis towards the observer (hidden parts left out).
-    rot = +1 / -1: arrow along the equator in the direction in which the clouds move."""
+    rot = +1 / -1: arrow along the equator in the direction in which the clouds move.
+    cm: longitude text of the central meridian, written at its upper end."""
     import math
     p = QtGui.QPainter(pm)
     p.setRenderHint(ANTIALIAS)
@@ -211,6 +233,28 @@ def draw_geometry(pm, g, s, label='', rot=None):
     L = 1.25 * g.ra / max(math.hypot(dx, dy), 1e-6)
     p.drawLine(QtCore.QPointF((g.cx - L * dx) * s, (g.cy - L * dy) * s),
                QtCore.QPointF((g.cx + L * dx) * s, (g.cy + L * dy) * s))
+    # central meridian (longitude 0 of the grid = facing us) clearly stronger
+    p.setPen(QtGui.QPen(QtGui.QColor(120, 255, 140, 240), 3))
+    line([(r(b), 0.) for b in range(-90, 91, 2)])
+    if cm:
+        # label at the upper end of the meridian, just outside the limb
+        ends = []
+        for b in (90, -90):
+            for k in range(0, 91):
+                bb = r(b - k if b > 0 else b + k)
+                x, y, z = g.project(0., math.sin(bb), math.cos(bb))
+                if z >= 0:
+                    ends.append((x, y))
+                    break
+        if ends:
+            x, y = min(ends, key=lambda e: e[1])
+            dx, dy = x - g.cx, y - g.cy
+            L = max(math.hypot(dx, dy), 1e-6)
+            tx, ty = (x + 14 * dx / L / s) * s, (y + 14 * dy / L / s) * s
+            fm = p.fontMetrics()
+            p.setPen(QtGui.QColor(120, 255, 140))
+            # beside the polar axis (which runs through the upper end), on the right
+            p.drawText(QtCore.QPointF(tx + 8, ty + fm.ascent() / 2), cm)
     # mark the visible pole
     p.setBrush(QtGui.QColor(255, 80, 80))
     for q in (n, sp):
@@ -584,6 +628,10 @@ class MainWindow(QtWidgets.QMainWindow):
         scroll.setMinimumWidth(box.minimumSizeHint().width()
                                + scroll.verticalScrollBar().sizeHint().width() + 4)
         self._settings_scroll = scroll
+        self._wheel_guard = WheelGuard(self, scroll.verticalScrollBar())
+        for w in box.findChildren((QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox)):
+            w.setFocusPolicy(Qt.FocusPolicy.StrongFocus if QT6 else Qt.StrongFocus)
+            w.installEventFilter(self._wheel_guard)
         left.addWidget(scroll, 4)
         sb = QtWidgets.QHBoxLayout()
         sb.addWidget(self.b_start)
@@ -977,10 +1025,8 @@ class MainWindow(QtWidgets.QMainWindow):
             from . import derotation
             row = self.files.currentRow()
             path = self.files.item(row).data(USER_ROLE) if row >= 0 else ''
+            t_abs, t_src, t_ok = recording_start(path)
             if p.derot_tilt is None:
-                from .video import start_time_from_name
-                t_abs = start_time_from_name(path) or (os.path.getmtime(path) if path else
-                                                        time.time())
                 B = abs(derotation.sub_earth_latitude(p.derotate, t_abs))
                 tl = _('tilt %.1f° (ephemeris %s), which pole faces us: while stacking') \
                     % (B, time.strftime('%Y-%m-%d', time.localtime(t_abs)))
@@ -999,10 +1045,16 @@ class MainWindow(QtWidgets.QMainWindow):
             arrow = (_('Arrow: clouds move %s (%s)') % (
                 derotation_dir_word(geom, user), how)) if user else \
                 _('Direction of rotation: found while stacking (automatic)')
+            if t_ok:
+                cm = derotation.central_meridian_text(p.derotate, t_abs)
+                cml = _('Central meridian %s at %s UTC (%s)') % (
+                    cm, time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t_abs)), t_src)
+            else:
+                cm, cml = '', _('Central meridian: no recording time found (only the file date)')
             self.v_frame.set_geometry(
                 geom, _('First frame: axis %.1f°%s, radius %.0f px\n%s')
                 % (geom.axis_deg, '' if p.derot_axis is None else _(' (given)'), geom.re, tl)
-                + '\n' + arrow, rot)
+                + '\n' + arrow + '\n' + cml, rot, cm)
         except Exception as ex:
             self.log(_('Planet geometry in the first frame cannot be determined: %s') % ex)
 
@@ -1107,7 +1159,11 @@ class MainWindow(QtWidgets.QMainWindow):
                                        d.get('direction', '?'), abs(tl),
                                        '' if not tl else
                                        (_(' (upper pole towards us)') if tl > 0 else
-                                        _(' (lower pole towards us)'))), sg)
+                                        _(' (lower pole towards us)')))
+                                    + ('\n' + _('Central meridian %s at %s UTC (reference)') % (
+                                        d['cm'], time.strftime('%Y-%m-%d %H:%M:%S',
+                                                               time.gmtime(d['cm_time'])))
+                                       if d.get('cm') else ''), sg, d.get('cm', ''))
             if d.get('user'):
                 self._remember_direction(d['user'])
         self._show_alignment(info)
