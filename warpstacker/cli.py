@@ -46,7 +46,8 @@ def main(argv=None):
     a.add_argument('video', nargs='+', help=_('videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)'))
     a.add_argument('-m', '--mode', choices=['planet', 'surface'], default='surface')
     a.add_argument('-s', '--select', type=float, default=50.)
-    a.add_argument('-l', '--local', action='store_true', help=_('select per image region'))
+    a.add_argument('-l', '--local', action='store_true', help=_('select per image region (default)'))
+    a.add_argument('--no-local', action='store_true', help=_('select whole frames only (no selection per image region)'))
     a.add_argument('--tile', type=int, default=0,
                    help=_('region size in px for --local (default: automatic)'))
     a.add_argument('--bayer', default='auto', choices=['auto', 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'],
@@ -86,7 +87,7 @@ def main(argv=None):
     o = a.parse_args(argv)
     jobs = [sorted(o.video)] if o.combine else o.video
     for v in jobs:
-        p = Params(mode=o.mode, select_percent=o.select, local_selection=o.local, tile=o.tile,
+        p = Params(mode=o.mode, select_percent=o.select, local_selection=not o.no_local, tile=o.tile,
                    bayer=o.bayer, debayer=o.debayer, processes=o.processes,
                    flow_scale=4 if o.fast else 2, fix_defects=not o.no_defects,
                    flow_preset='none' if o.no_warp else 'medium',

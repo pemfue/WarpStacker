@@ -1,4 +1,4 @@
-# WarpStacker 0.17.1
+# WarpStacker 0.17.2
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -112,7 +112,7 @@ Command line:
 |---|---|
 | `-m planet\|surface` | mode (default: surface = Moon) |
 | `-s 50` | best frames in percent |
-| `-l`, `--tile N` | selection per image region, region size (default: automatic) |
+| `--no-local`, `--tile N` | whole frames only (default: selection per image region), region size (default: automatic) |
 | `-c` | all videos as one recording (`--ref-all`: reference from all videos) |
 | `-2` | two passes |
 | `--derot off\|Jupiter\|Saturn\|Mars` | derotation (planet mode) |

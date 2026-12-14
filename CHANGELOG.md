@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.2
+- "Select best frames per image region" is now ON by default (GUI; a saved setting still
+  wins). Split-half test over 10 of Peter's videos: never worse, clearly better for Mars,
+  Jupiter and Moon (fine-detail agreement +0.04 ... +0.09). CLI: on by default, `--no-local`
+  switches it off (`-l` still accepted)
+
 ## 0.17.1
 - Log suggests a percentage of best frames for the recording ("Best frames: about 25 %
   recommended ..."): frames whose sharpness without the noise part reaches 80 % of the best 5 %,

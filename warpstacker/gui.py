@@ -652,7 +652,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.bayer.setCurrentText(b)
         self.debayer.setCurrentText(s.value('debayer', 'Bilinear'))
         self.pct.setValue(float(s.value('pct', 50)))
-        self.local.setChecked(s.value('local', 'false') in (True, 'true'))
+        self.local.setChecked(s.value('local', 'true') in (True, 'true'))
         self.norm.setChecked(s.value('norm', 'true') in (True, 'true'))
         self.defects.setChecked(s.value('defects', 'true') in (True, 'true'))
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))

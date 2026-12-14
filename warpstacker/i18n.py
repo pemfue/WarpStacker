@@ -547,6 +547,8 @@ DE = {
     'whole dark, pixel by pixel': 'ganzes Dark, pixelweise',
     'Moon at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Mond bei x=%.0f y=%.0f: Bewegung in dieser kurzen / unruhigen Aufnahme nicht messbar (%.1f ± %.1f px), nicht nachgeführt',
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Beste Bilder: etwa %d %% empfohlen für diese Aufnahme (Bilder mit mindestens 80 %% der Spitzenschärfe, ohne Rauschanteil); eingestellt: %.0f %%',
+    'select per image region (default)': 'Auswahl pro Bildregion (Standard)',
+    'select whole frames only (no selection per image region)': 'nur ganze Bilder auswählen (keine Auswahl pro Bildregion)',
 }
 
 ES = {
@@ -1043,6 +1045,8 @@ ES = {
     'whole dark, pixel by pixel': 'dark completo, píxel a píxel',
     'Moon at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Luna en x=%.0f y=%.0f: movimiento no medible en esta grabación corta / inestable (%.1f ± %.1f px), sin seguimiento',
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Mejores imágenes: se recomienda aprox. %d %% para esta grabación (imágenes con al menos el 80 %% de la nitidez máxima, sin ruido); ajustado: %.0f %%',
+    'select per image region (default)': 'selección por región de la imagen (por defecto)',
+    'select whole frames only (no selection per image region)': 'seleccionar solo imágenes completas (sin selección por región)',
 }
 
 TABLES = {'de': DE, 'es': ES}

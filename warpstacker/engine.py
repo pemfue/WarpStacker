@@ -81,7 +81,7 @@ class Params:
         self.bayer = 'auto'              # 'auto' (from the file), 'RGGB', 'GRBG', 'GBRG', 'BGGR', 'Mono'
         self.debayer = 'Bilinear'
         self.select_percent = 50.
-        self.local_selection = False     # select best frames per image region
+        self.local_selection = True      # select best frames per image region
         self.tile = 0                    # region size (full res px) for local selection,
                                          # 0 = automatic (64 px)
         self.normalize = True            # brightness normalisation
