@@ -561,6 +561,8 @@ DE = {
     'time from SER header': 'Zeit aus dem SER-Dateikopf',
     'Central meridian: no recording time found (only the file date)':
         'Zentralmeridian: keine Aufnahmezeit gefunden (nur Dateidatum)',
+    'Longitudes in the grid as soon as the direction of rotation is known':
+        'Längengrade im Gitter, sobald die Drehrichtung bekannt ist',
 }
 
 ES = {
@@ -1071,6 +1073,8 @@ ES = {
     'time from SER header': 'hora del encabezado SER',
     'Central meridian: no recording time found (only the file date)':
         'Meridiano central: no se encontró la hora de grabación (solo la fecha del archivo)',
+    'Longitudes in the grid as soon as the direction of rotation is known':
+        'Longitudes en la cuadrícula en cuanto se conozca el sentido de rotación',
 }
 
 TABLES = {'de': DE, 'es': ES}

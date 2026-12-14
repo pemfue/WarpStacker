@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.5
+- Planet grid shows the planet's own longitudes (Peter's wish): with known recording time and
+  direction of rotation the meridians lie at multiples of 15° of Jupiter System I (Saturn
+  System III, Mars), the 0° meridian is drawn thick and green, every 30° is labelled at the
+  equator. The thick line in the middle of the disk (0.17.4) is gone; the central meridian
+  longitudes (I, II, III) stay in the text. Without a known direction of rotation (Frame tab
+  before stacking, direction "automatic") the grid stays relative to the centre
+
 ## 0.17.4
 - **Central meridian** (Peter's wish): in the planet grid (Frame and Reference tab) the central
   meridian is drawn thick and labelled with its longitude - Jupiter System I, II and III, Saturn

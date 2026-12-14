@@ -162,10 +162,10 @@ class ImageView(QtWidgets.QLabel):
         self._geom = None
         self._update()
 
-    def set_geometry(self, geom, label='', rot=None, cm=''):
+    def set_geometry(self, geom, label='', rot=None, cm=None):
         """Overlay: planet outline, polar axis and a 15° grid (geom in image pixel coords).
         rot: +1 / -1 = direction of rotation along +e / -e (arrow), None = unknown.
-        cm: longitude text of the central meridian."""
+        cm: (system, longitude) of the central meridian or None."""
         self._geom = geom
         self._geom_label = label
         self._geom_rot = rot
@@ -184,15 +184,16 @@ class ImageView(QtWidgets.QLabel):
         if g is not None:
             s = pm.width() / self._pix.width()
             draw_geometry(pm, g, s, getattr(self, '_geom_label', ''), getattr(self, '_geom_rot', None),
-                          getattr(self, '_geom_cm', ''))
+                          getattr(self, '_geom_cm', None))
         self.setPixmap(pm)
 
 
-def draw_geometry(pm, g, s, label='', rot=None, cm=''):
+def draw_geometry(pm, g, s, label='', rot=None, cm=None):
     """Draw outline, grid (every 15°) and polar axis of the planet onto pixmap pm (scale s).
     The grid follows the tilt of the axis towards the observer (hidden parts left out).
     rot = +1 / -1: arrow along the equator in the direction in which the clouds move.
-    cm: longitude text of the central meridian, written at its upper end."""
+    cm = (system, central meridian longitude in deg): with rot known the meridians are drawn at
+    multiples of 15° of that system, longitude 0° thick and labelled, every 30° labelled."""
     import math
     p = QtGui.QPainter(pm)
     p.setRenderHint(ANTIALIAS)
@@ -214,8 +215,40 @@ def draw_geometry(pm, g, s, label='', rot=None, cm=''):
     p.setPen(QtGui.QPen(QtGui.QColor(80, 220, 255, 150), 1))
     for lat in range(-75, 90, 15):
         line([(r(lat), r(l)) for l in range(-180, 181, 3)])
-    for lon in range(-180, 180, 15):
+    # meridians: with known central meridian and direction of rotation at the longitudes of the
+    # planet's system (west longitude L lies at grid angle rot * (CM - L): the clouds move
+    # towards the west limb), otherwise relative to the centre
+    absolute = bool(cm) and bool(rot)
+    mer = [(rot * (cm[1] - L), L) for L in range(0, 360, 15)] if absolute else \
+        [(lon, None) for lon in range(-180, 180, 15)]
+    for lon, _L in mer:
         line([(r(b), r(lon)) for b in range(-90, 91, 3)])
+    if absolute:
+        p.setPen(QtGui.QPen(QtGui.QColor(120, 255, 140, 240), 3))
+        line([(r(b), r(rot * cm[1])) for b in range(-90, 91, 2)])
+        fm = p.fontMetrics()
+        for lon, L in mer:
+            if L % 30:
+                continue
+            d = (lon + 180.) % 360. - 180.
+            if abs(d) > 80:                       # hidden or too close to the limb to read
+                continue
+            # label just above the equator crossing (the meridians meet at the poles)
+            x, y, z = g.project(math.sin(r(d)), 0., math.cos(r(d)))
+            nx, ny, _z = g.project(0., 1., 0.)
+            ux, uy = nx - g.cx, ny - g.cy
+            Ln = max(math.hypot(ux, uy), 1e-6)
+            up = -1. if uy / Ln > 0 else 1.         # towards the upper pole in the image
+            txt = '%d° (%s)' % (L, cm[0]) if (L == 0 and cm[0]) else '%d°' % L
+            w = fm.horizontalAdvance(txt) if hasattr(fm, 'horizontalAdvance') else fm.width(txt)
+            tx = x * s + up * 9 * ux / Ln
+            ty = y * s + up * 9 * uy / Ln
+            pt = QtCore.QPointF(tx - w / 2, ty)
+            p.setPen(QtGui.QColor(0, 0, 0, 200))
+            for ox, oy in ((1, 1), (-1, -1), (1, -1), (-1, 1)):
+                p.drawText(pt + QtCore.QPointF(ox, oy), txt)
+            p.setPen(QtGui.QColor(120, 255, 140) if L == 0 else QtGui.QColor(160, 235, 255))
+            p.drawText(pt, txt)
     # equator a bit stronger
     p.setPen(QtGui.QPen(QtGui.QColor(80, 220, 255, 230), 1.5))
     line([(0., r(l)) for l in range(-180, 181, 3)])
@@ -233,28 +266,6 @@ def draw_geometry(pm, g, s, label='', rot=None, cm=''):
     L = 1.25 * g.ra / max(math.hypot(dx, dy), 1e-6)
     p.drawLine(QtCore.QPointF((g.cx - L * dx) * s, (g.cy - L * dy) * s),
                QtCore.QPointF((g.cx + L * dx) * s, (g.cy + L * dy) * s))
-    # central meridian (longitude 0 of the grid = facing us) clearly stronger
-    p.setPen(QtGui.QPen(QtGui.QColor(120, 255, 140, 240), 3))
-    line([(r(b), 0.) for b in range(-90, 91, 2)])
-    if cm:
-        # label at the upper end of the meridian, just outside the limb
-        ends = []
-        for b in (90, -90):
-            for k in range(0, 91):
-                bb = r(b - k if b > 0 else b + k)
-                x, y, z = g.project(0., math.sin(bb), math.cos(bb))
-                if z >= 0:
-                    ends.append((x, y))
-                    break
-        if ends:
-            x, y = min(ends, key=lambda e: e[1])
-            dx, dy = x - g.cx, y - g.cy
-            L = max(math.hypot(dx, dy), 1e-6)
-            tx, ty = (x + 14 * dx / L / s) * s, (y + 14 * dy / L / s) * s
-            fm = p.fontMetrics()
-            p.setPen(QtGui.QColor(120, 255, 140))
-            # beside the polar axis (which runs through the upper end), on the right
-            p.drawText(QtCore.QPointF(tx + 8, ty + fm.ascent() / 2), cm)
     # mark the visible pole
     p.setBrush(QtGui.QColor(255, 80, 80))
     for q in (n, sp):
@@ -1046,11 +1057,15 @@ class MainWindow(QtWidgets.QMainWindow):
                 derotation_dir_word(geom, user), how)) if user else \
                 _('Direction of rotation: found while stacking (automatic)')
             if t_ok:
-                cm = derotation.central_meridian_text(p.derotate, t_abs)
+                cm = derotation.central_meridian(p.derotate, t_abs)[0]
                 cml = _('Central meridian %s at %s UTC (%s)') % (
-                    cm, time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t_abs)), t_src)
+                    derotation.central_meridian_text(p.derotate, t_abs),
+                    time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t_abs)), t_src)
+                if not rot:
+                    cml += '\n' + _('Longitudes in the grid as soon as the direction of rotation '
+                                     'is known')
             else:
-                cm, cml = '', _('Central meridian: no recording time found (only the file date)')
+                cm, cml = None, _('Central meridian: no recording time found (only the file date)')
             self.v_frame.set_geometry(
                 geom, _('First frame: axis %.1f°%s, radius %.0f px\n%s')
                 % (geom.axis_deg, '' if p.derot_axis is None else _(' (given)'), geom.re, tl)
@@ -1163,7 +1178,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                     + ('\n' + _('Central meridian %s at %s UTC (reference)') % (
                                         d['cm'], time.strftime('%Y-%m-%d %H:%M:%S',
                                                                time.gmtime(d['cm_time'])))
-                                       if d.get('cm') else ''), sg, d.get('cm', ''))
+                                       if d.get('cm') else ''), sg, d.get('cm0'))
             if d.get('user'):
                 self._remember_direction(d['user'])
         self._show_alignment(info)

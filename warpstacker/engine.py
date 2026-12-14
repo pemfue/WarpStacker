@@ -1439,7 +1439,7 @@ class Stacker:
             if ok:
                 t_cm = t0 + (t_ref - float(times.min()))
                 cm = derotation.central_meridian_text(p.derotate, t_cm)
-                self._cm = (cm, t_cm)
+                self._cm = (cm, t_cm, derotation.central_meridian(p.derotate, t_cm)[0])
                 self.log(_('Central meridian at the reference time %s UTC (%s): %s') % (
                     time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(t_cm)), src, cm))
             else:
@@ -1517,7 +1517,7 @@ class Stacker:
                                        direction=dir_word(sign), user=sign * img_s,
                                        minutes=span / 60., tilt=tilt)
         if self._cm:
-            self.info['derotation'].update(cm=self._cm[0], cm_time=self._cm[1])
+            self.info['derotation'].update(cm=self._cm[0], cm_time=self._cm[1], cm0=self._cm[2])
         self.notify('derotation', dict(self.info['derotation']))
         # reference again, now derotated
         _G.pop('coarse_ref', None)
