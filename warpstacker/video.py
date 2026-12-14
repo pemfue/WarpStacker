@@ -120,21 +120,54 @@ class AviVideo(_MemmapVideo):
             bitcount = 8
             offsets = []
             frame_bytes = None
+            # RIFF segments (AVI + AVIX). Some writers (e.g. ASIAir) enter wrong AVIX sizes:
+            # 8 bytes too large, or the whole file for the last segment. So the next segment is
+            # searched near the declared end if it is not exactly there, and each segment is
+            # walked only up to the start of the next one.
+            segs = []
             pos = 0
             while pos + 12 <= fsize:
                 f.seek(pos)
                 h = f.read(12)
                 if len(h) < 12 or h[:4] != b'RIFF':
-                    break
+                    if not segs:
+                        break
+                    pos = self._find_riff(f, pos, segs[-1][0] + 12, fsize)
+                    if pos is None:
+                        break
+                    continue
                 rsize = struct.unpack('<I', h[4:8])[0]
                 end = min(pos + 8 + rsize, fsize)
-                self._walk(f, pos + 12, end, offsets, info := {})
+                if segs and segs[-1][1] > pos:
+                    segs[-1][1] = pos
+                segs.append([pos, end])
+                pos = end + (end & 1)
+            self.segments = len(segs)
+            self.header_frames = None
+            indx = None
+            for start, end in segs:
+                self._walk(f, start + 12, end, offsets, info := {})
                 if 'usec' in info and not hasattr(self, 'usec_per_frame'):
                     self.usec_per_frame = info['usec']
                 if 'width' in info and width is None:
                     width, height, compression, bitcount = (info['width'], info['height'],
                                                             info['compression'], info['bitcount'])
-                pos = end + (end & 1)
+                if self.header_frames is None and info.get('frames'):
+                    self.header_frames = info['frames']
+                if 'indx' in info and indx is None:
+                    indx = info['indx']
+            # OpenDML index (super index 'indx' -> standard indexes 'ix00'): frame positions
+            # without relying on the RIFF sizes. Used when it is complete and consistent,
+            # otherwise the frames found by walking the segments.
+            self.index_used = False
+            if indx is not None:
+                try:
+                    idx = self._read_odml_index(f, *indx, fsize)
+                except Exception:
+                    idx = None
+                if idx and len(idx) >= len(offsets):
+                    offsets = idx
+                    self.index_used = True
             if width is None:
                 raise VideoError(_('AVI without video format'))
         if compression not in (b'Y800', b'GREY', b'Y8  ', b'\0\0\0\0', b'DIB ', b'RAW ',
@@ -167,6 +200,68 @@ class AviVideo(_MemmapVideo):
                                          self.bit_depth, _(', colour') if color else '')
         if self.skipped:
             self.format += _(', %d incomplete frame(s) at the end skipped') % self.skipped
+        if (self.segments > 1 and self.header_frames
+                and len(offs) + self.skipped < self.header_frames):
+            self.format += _(', only %d of %d frames from the header found') % (
+                len(offs), self.header_frames)
+
+    @staticmethod
+    def _read_odml_index(f, pos, size, fsize):
+        """Frame (offset, size) list from the OpenDML super index, or None if not usable."""
+        f.seek(pos)
+        d = f.read(min(size, 1 << 20))
+        if len(d) < 24:
+            return None
+        longs, _sub, itype, n = struct.unpack('<HBBI', d[:8])
+        if itype != 0 or longs != 4 or len(d) < 24 + 16 * n:     # AVI_INDEX_OF_INDEXES
+            return None
+        out = []
+        for k in range(n):
+            ioff, isize, _dur = struct.unpack('<QII', d[24 + 16 * k:40 + 16 * k])
+            if ioff + 32 > fsize:
+                return None
+            f.seek(ioff)
+            h = f.read(32)
+            if len(h) < 32 or h[:2] != b'ix':
+                return None
+            longs, _sub, itype, m = struct.unpack('<HBBI', h[8:16])
+            base = struct.unpack('<Q', h[20:28])[0]
+            if itype != 1 or longs != 2:                         # AVI_INDEX_OF_CHUNKS
+                return None
+            e = np.frombuffer(f.read(8 * m), dtype='<u4')
+            if len(e) < 2 * m:
+                return None
+            e = e.reshape(-1, 2).astype(np.int64)
+            sz = e[:, 1] & 0x7FFFFFFF                             # bit 31 = no key frame
+            for o, z in zip(base + e[:, 0], sz):
+                if z > 0:
+                    out.append((int(o), int(z)))
+        if not out:
+            return None
+        # spot checks: every entry must point to a '##db'/'##dc' chunk of the same size
+        for o, z in out[::max(1, len(out) // 50)] + out[-1:]:
+            f.seek(o - 8)
+            h = f.read(8)
+            if (len(h) < 8 or h[2:4] not in (b'db', b'dc')
+                    or struct.unpack('<I', h[4:8])[0] != z):
+                return None
+        return out
+
+    @staticmethod
+    def _find_riff(f, near, lo, fsize, span=1 << 16):
+        """Position of the 'RIFF....AVIX' header closest to near (+-span, not before lo)."""
+        a = max(lo, near - span)
+        f.seek(a)
+        buf = f.read(min(fsize, near + span) - a)
+        best = None
+        i = buf.find(b'RIFF')
+        while i >= 0:
+            if buf[i + 8:i + 12] == b'AVIX':
+                p = a + i
+                if best is None or abs(p - near) < abs(best - near):
+                    best = p
+            i = buf.find(b'RIFF', i + 1)
+        return best
 
     def _walk(self, f, start, end, offsets, info, in_movi=False):
         pos = start
@@ -179,7 +274,7 @@ class AviVideo(_MemmapVideo):
             size = struct.unpack('<I', h[4:8])[0]
             if cid == b'LIST':
                 ltype = h[8:12]
-                if ltype in (b'hdrl', b'strl', b'movi', b'rec '):
+                if ltype in (b'hdrl', b'strl', b'odml', b'movi', b'rec '):
                     self._walk(f, pos + 12, min(pos + 8 + size, end), offsets, info,
                                in_movi or ltype in (b'movi', b'rec '))
             elif cid == b'avih' and 'usec' not in info:
@@ -187,6 +282,18 @@ class AviVideo(_MemmapVideo):
                 d = f.read(4)
                 if len(d) == 4:
                     info['usec'] = struct.unpack('<I', d)[0]
+                f.seek(pos + 24)
+                d = f.read(4)
+                if len(d) == 4 and 'frames' not in info:
+                    info['frames'] = struct.unpack('<I', d)[0]
+            elif cid == b'indx' and 'indx' not in info:
+                info['indx'] = (pos + 8, size)
+            elif cid == b'dmlh':
+                f.seek(pos + 8)
+                d = f.read(4)
+                if len(d) == 4 and struct.unpack('<I', d)[0]:
+                    # OpenDML total over all segments (avih only counts the first one)
+                    info['frames'] = struct.unpack('<I', d)[0]
             elif cid == b'strf' and 'width' not in info:
                 d = f.read(min(size, 40)) if False else None
                 f.seek(pos + 8)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.3
+- **Fix: only about half of the frames read from ASIAir OpenDML AVIs** (> 4 GB raw, several
+  RIFF segments). The ASIAir enters the AVIX segment sizes wrongly (8 bytes too large, the last
+  one as the whole file), so reading stopped after the 2nd segment (reported by a user: Moon
+  1035 of 2066, Jupiter 6978 of 13946 frames). Now:
+  - frame positions come from the OpenDML index (indx / ix00) when the file has a complete,
+    consistent one (spot-checked against the frame chunks)
+  - otherwise the segments are walked; the next segment is searched near the declared end, and
+    each segment is read only up to the start of the next one
+  - if fewer frames are found than the header (dmlh) says, the format line in the log says so
+
 ## 0.17.2
 - "Select best frames per image region" is now ON by default (GUI; a saved setting still
   wins). Split-half test over 10 of Peter's videos: never worse, clearly better for Mars,

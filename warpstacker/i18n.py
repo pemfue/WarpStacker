@@ -505,6 +505,7 @@ DE = {
     'Frame offset (pixels), ±%.0f px; red = rejected, orange = wind gust': 'Bildversatz (Pixel), ±%.0f px; rot = verworfen, orange = Windstoß',
     'Sharpest frame %d lies %.0f px away from the typical position (wind gust?) - alignment again against frame %d': 'Schärfstes Bild %d liegt %.0f px neben der typischen Position (Windstoß?) - Ausrichtung erneut gegen Bild %d',
     ', %d incomplete frame(s) at the end skipped': ', %d unvollständige(s) Bild(er) am Ende übersprungen',
+    ', only %d of %d frames from the header found': ', nur %d von %d Bildern laut Header gefunden',
     'Planet cut off by the frame edge: %d frames rejected': 'Planet vom Bildrand abgeschnitten: %d Bilder verworfen',
     # 0.16.0 image folders
     'no read() or EXTENSIONS': 'kein read() oder EXTENSIONS',
@@ -1003,6 +1004,7 @@ ES = {
     'Frame offset (pixels), ±%.0f px; red = rejected, orange = wind gust': 'Desplazamiento (píxeles), ±%.0f px; rojo = descartada, naranja = ráfaga',
     'Sharpest frame %d lies %.0f px away from the typical position (wind gust?) - alignment again against frame %d': 'La imagen más nítida %d está a %.0f px de la posición típica (¿ráfaga?) - nueva alineación contra la imagen %d',
     ', %d incomplete frame(s) at the end skipped': ', %d imagen(es) incompleta(s) al final omitida(s)',
+    ', only %d of %d frames from the header found': ', solo %d de %d imágenes del encabezado encontradas',
     'Planet cut off by the frame edge: %d frames rejected': 'Planeta cortado por el borde de la imagen: %d imágenes descartadas',
     # 0.16.0 image folders
     'no read() or EXTENSIONS': 'sin read() o EXTENSIONS',
