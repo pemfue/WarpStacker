@@ -563,6 +563,10 @@ DE = {
         'Zentralmeridian: keine Aufnahmezeit gefunden (nur Dateidatum)',
     'Longitudes in the grid as soon as the direction of rotation is known':
         'Längengrade im Gitter, sobald die Drehrichtung bekannt ist',
+    'Local selection: %d regions, per region the best %.0f %% (about %d frames); together %d frames involved, each only in its regions (%.1f s)':
+        'Lokale Auswahl: %d Regionen, je Region die besten %.0f %% (etwa %d Bilder); zusammen %d Bilder beteiligt, jedes nur in seinen Regionen (%.1f s)',
+    '%s: %d frames read, about %d of them used per region: %.1f s':
+        '%s: %d Bilder gelesen, davon je Region etwa %d verwendet: %.1f s',
 }
 
 ES = {
@@ -1075,6 +1079,10 @@ ES = {
         'Meridiano central: no se encontró la hora de grabación (solo la fecha del archivo)',
     'Longitudes in the grid as soon as the direction of rotation is known':
         'Longitudes en la cuadrícula en cuanto se conozca el sentido de rotación',
+    'Local selection: %d regions, per region the best %.0f %% (about %d frames); together %d frames involved, each only in its regions (%.1f s)':
+        'Selección local: %d regiones, en cada región el mejor %.0f %% (unas %d imágenes); en total participan %d imágenes, cada una solo en sus regiones (%.1f s)',
+    '%s: %d frames read, about %d of them used per region: %.1f s':
+        '%s: %d imágenes leídas, de ellas unas %d usadas por región: %.1f s',
 }
 
 TABLES = {'de': DE, 'es': ES}

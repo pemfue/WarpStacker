@@ -1185,8 +1185,10 @@ class Stacker:
             used = np.nonzero(Wt.reshape(N, -1).max(1) > 0)[0]
             selected = used
             wgrid = {int(i): cv2.GaussianBlur(Wt[i], (0, 0), 0.7) for i in used}
-            self.log(_('Local selection: %d regions, %d frames involved (%.1f s)')
-                     % (gh * gw, len(used), time.time() - t))
+            self._per_region = int(round(len(cand) * p.select_percent / 100.))
+            self.log(_('Local selection: %d regions, per region the best %.0f %% (about %d frames); '
+                       'together %d frames involved, each only in its regions (%.1f s)')
+                     % (gh * gw, p.select_percent, self._per_region, len(used), time.time() - t))
         rec = recommend_percent(q[cand], qnoise[cand])
         if rec is not None:
             self.log(_('Best frames: about %d %% recommended for this recording (frames with at least '
@@ -1808,7 +1810,11 @@ class Stacker:
         # weight sum varies between regions and must not be used for that
         self.count = sum(cnts[1:], cnts[0].copy()) if cnts is not None else wacc
         self.progress(stage, 1.)
-        self.log(_('%s of %d frames: %.1f s') % (stage, len(sel), time.time() - t))
+        if wgrid is not None and getattr(self, '_per_region', None):
+            self.log(_('%s: %d frames read, about %d of them used per region: %.1f s')
+                     % (stage, len(sel), self._per_region, time.time() - t))
+        else:
+            self.log(_('%s of %d frames: %.1f s') % (stage, len(sel), time.time() - t))
         return acc, wacc
 
     def _impact_extras(self, res, times):

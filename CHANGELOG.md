@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.6
+- Clearer log with "Select best frames per image region": all frames are read while stacking,
+  each region uses only its best x %. The log now says so ("Local selection: 80 regions, per
+  region the best 25 % (about 3487 frames); together 13946 frames involved ...", "Stacking 1/2:
+  13946 frames read, about 3487 of them used per region") instead of "Stacking of 13946 frames",
+  which looked as if the percentage had been ignored (Peter)
+
 ## 0.17.5
 - Planet grid shows the planet's own longitudes (Peter's wish): with known recording time and
   direction of rotation the meridians lie at multiples of 15° of Jupiter System I (Saturn
