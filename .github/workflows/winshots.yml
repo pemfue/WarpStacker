@@ -1,0 +1,28 @@
+# Temporary: Windows screenshots of the GUI (branch win-screenshots only, not for main)
+name: Windows screenshots
+on:
+  push:
+    branches: [win-screenshots]
+jobs:
+  shots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: packaging/python-version
+      - name: Screen resolution 1920x1080
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-CimInstance Win32_VideoController | Select-Object CurrentHorizontalResolution, CurrentVerticalResolution
+      - run: python -m pip install numpy opencv-python-headless PyQt5
+      - name: Screenshots
+        timeout-minutes: 20
+        run: python winshots/shots.py de shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-screenshots
+          path: shots/*.png
