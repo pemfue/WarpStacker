@@ -1,5 +1,6 @@
 Qt style: windowsvista  screen: PyQt5.QtCore.QRect(0, 0, 1920, 1080)
 shot bild
+shot laeuft
 shot ergebnis
 shot referenz
 shot ranking
@@ -7,4 +8,3 @@ shot ausrichtung
 shot bild_fertig
 shot hilfe
 shot einstellungen_unten
-shot laeuft
