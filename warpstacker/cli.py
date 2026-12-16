@@ -76,6 +76,8 @@ def main(argv=None):
     a.add_argument('--impact-sigma', type=float, default=7.0,
                    help=_('threshold for impact flashes in sigma (default 7)'))
     a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))
+    a.add_argument('--edge-stripes', action='store_true',
+                   help=_('remove 2-px column / row stripes at the image edges'))
     a.add_argument('--fast', action='store_true', help=_('flow at quarter resolution'))
     a.add_argument('--dark', default='',
                    help=_('dark or bias: image, video or folder of images (averaged)'))
@@ -92,7 +94,7 @@ def main(argv=None):
                    flow_scale=4 if o.fast else 2, fix_defects=not o.no_defects,
                    flow_preset='none' if o.no_warp else 'medium',
                    two_pass=o.two_pass, ref_first_video=not o.ref_all,
-                   dispersion=not o.no_adc, track_moons=not o.no_moons,
+                   dispersion=not o.no_adc, edge_stripes=o.edge_stripes, track_moons=not o.no_moons,
                    derotate=o.derot, derot_axis=o.axis, derot_sign={'auto': 0, 'right': 1, 'left': -1, 'rechts': 1, 'links': -1}[o.sign],
                    derot_tilt=o.tilt, impact_check=o.impacts, impact_sigma=o.impact_sigma,
                    calib_dark=o.dark, calib_flat=o.flat, calib_dark_mode=o.dark_mode)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.0
+- New option **"Remove edge stripes"** (GUI below "Crop edges below", CLI `--edge-stripes`, off by
+  default): removes fine stripes that alternate from column to column at the left / right edge
+  (row to row at the top / bottom edge). They come from the Bayer interpolation (red and blue are
+  measured only in every 2nd column / row); in the middle of the image they average out because
+  the frames lie at many positions, at the edges (few frames, e.g. strong drift) they remain.
+  In Peter's Moon stack 2026-12-16 203005 they were only ~0.2 % (below the noise) but strong
+  sharpening made them clearly visible. Per channel the alternating part of the column (row)
+  medians is smoothed along the edge and subtracted: amplitude at the edge 48 -> 3-8, after strong
+  sharpening 820 -> 35-120; the middle of the image changes by < 1/8 of the noise
+
 ## 0.17.7
 - Planet mode: the result shows the field of the **first frame** of the recording (Peter: with
   drift Jupiter ended at the upper image edge, framed by the median position of all frames).

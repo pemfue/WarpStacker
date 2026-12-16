@@ -98,6 +98,7 @@ class Params:
         self.ref_first_video = True      # several videos: reference only from the first one
         self.two_pass = False            # 2nd pass: reference = warp corrected stack of pass 1
         self.dispersion = True           # correct atmospheric dispersion (R/B against G)
+        self.edge_stripes = False        # remove 2-px column / row stripes (mostly at the edges)
         self.track_moons = True          # planet mode: follow moons moving through the field
         self.derotate = 'off'            # 'off', 'Jupiter', 'Saturn', 'Mars' (planet mode)
         self.derot_axis = None           # polar axis angle in degrees (None = automatic)
@@ -1333,6 +1334,9 @@ class Stacker:
                 p.min_coverage * float(np.percentile(self.count, 90)):
             self.log(_('Note: parts of the planet are only contained in some of the frames (planet near the frame edge in some videos) - more noise there.'))
         img = img[y0:y1, x0:x1]
+        if getattr(p, 'edge_stripes', False):
+            img, amp = remove_edge_stripes(img)
+            self.log(_('Edge stripes removed (largest amplitude %.2f grey values)') % amp)
         if p.dispersion and img.ndim == 3:
             from . import dispersion
             box = None
@@ -2134,6 +2138,39 @@ class Stacker:
             r = [min(r[0], int(keep[0])), max(r[1], int(keep[1])),
                  min(r[2], int(keep[2])), max(r[3], int(keep[3]))]
         return tuple(r)
+
+
+def remove_edge_stripes(img, win=15):
+    """Removes a stripe pattern that alternates from column to column (left / right edge) or from
+    row to row (top / bottom edge). It comes from the Bayer interpolation (red and blue are
+    measured only in every 2nd column / row): in the middle of the image it averages out because
+    the frames lie at many different positions, at the edges only few frames contribute and the
+    pattern stays (weak, below the noise, but strong sharpening makes it clearly visible, 0.18.0).
+    For every column (row) the median over all rows (columns) is taken, its alternating part is
+    smoothed along the edge and subtracted; per colour channel. Returns (image, largest amplitude)."""
+    out = img.astype(np.float32, copy=True)
+    chans = [out] if out.ndim == 2 else [out[..., c] for c in range(out.shape[2])]
+    amp = 0.
+    k = np.ones(win) / win
+    for ch in chans:
+        for axis in (0, 1):            # 0: column pattern (median over the rows), 1: row pattern
+            prof = np.median(ch, axis=axis).astype(np.float64)
+            n = len(prof)
+            if n < 2 * win:
+                continue
+            s = np.where(np.arange(n) % 2 == 0, 1., -1.)
+            nb = np.empty(n)
+            nb[1:-1] = (prof[:-2] + prof[2:]) / 2
+            nb[0], nb[-1] = prof[1], prof[-2]
+            a = s * (prof - nb) / 2            # signed alternating part
+            A = np.convolve(np.pad(a, win // 2, mode='reflect'), k, mode='valid')[:n]
+            corr = (s * A).astype(np.float32)
+            if axis == 0:
+                ch -= corr[None, :]
+            else:
+                ch -= corr[:, None]
+            amp = max(amp, float(np.abs(A).max()))
+    return out, amp
 
 
 def save_tiff16(path, img, bit_depth=8):

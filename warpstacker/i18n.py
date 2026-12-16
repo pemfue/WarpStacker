@@ -523,6 +523,11 @@ DE = {
     'videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)': 'Videos (AVI, SER) oder Ordner mit Einzelbildern (TIFF, PNG, FITS, DNG, CR2, ...)',
     'Minimum overlap': 'Mindest-Überlappung',
     'Crop edges below': 'Ränder beschneiden ab',
+    'Remove edge stripes': 'Randstreifen entfernen',
+    'Removes fine stripes that alternate from column to column (row to row)\nat the image edges. They come from the colour interpolation and remain\nwhere only few frames cover the image (e.g. drift). Strong sharpening makes them visible.':
+        'Entfernt feine Streifen, die an den Bildrändern von Spalte zu Spalte\n(Zeile zu Zeile) wechseln. Sie entstehen bei der Farbinterpolation und bleiben\ndort übrig, wo nur wenige Bilder beitragen (z. B. bei Drift). Starkes Schärfen macht sie sichtbar.',
+    'remove 2-px column / row stripes at the image edges': '2-px-Spalten-/Zeilenstreifen an den Bildrändern entfernen',
+    'Edge stripes removed (largest amplitude %.2f grey values)': 'Randstreifen entfernt (größte Amplitude %.2f Grauwerte)',
     'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Bilder, die weniger als diesen Anteil mit der Referenz gemeinsam haben\n(Planet am Bildrand, Windstoß), werden verworfen.',
     'Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.': 'Bildränder, die von weniger als diesem Anteil der Bilder bedeckt sind,\nwerden abgeschnitten. Im Planetenmodus wird nie in den Planeten geschnitten.',
     '%s has a different size (%s instead of %s)': '%s hat eine andere Größe (%s statt %s)',
@@ -1039,6 +1044,11 @@ ES = {
     'videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)': 'vídeos (AVI, SER) o carpetas de imágenes sueltas (TIFF, PNG, FITS, DNG, CR2, ...)',
     'Minimum overlap': 'Solapamiento mínimo',
     'Crop edges below': 'Recortar bordes bajo',
+    'Remove edge stripes': 'Eliminar rayas de borde',
+    'Removes fine stripes that alternate from column to column (row to row)\nat the image edges. They come from the colour interpolation and remain\nwhere only few frames cover the image (e.g. drift). Strong sharpening makes them visible.':
+        'Elimina rayas finas que alternan de columna en columna (de fila en fila)\nen los bordes de la imagen. Provienen de la interpolación de color y quedan\ndonde solo contribuyen pocas imágenes (p. ej. con deriva). Un enfoque fuerte las hace visibles.',
+    'remove 2-px column / row stripes at the image edges': 'eliminar rayas de 2 px de columnas / filas en los bordes de la imagen',
+    'Edge stripes removed (largest amplitude %.2f grey values)': 'Rayas de borde eliminadas (amplitud máxima %.2f valores de gris)',
     'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Se descartan las imágenes que comparten menos de esta fracción\ncon la referencia (planeta en el borde, ráfaga de viento).',
     'Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.': 'Se recortan los bordes cubiertos por menos de esta fracción de las\nimágenes. En modo planeta nunca se recorta el planeta.',
     '%s has a different size (%s instead of %s)': '%s tiene otro tamaño (%s en lugar de %s)',

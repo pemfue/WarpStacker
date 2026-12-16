@@ -494,6 +494,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.norm = QtWidgets.QCheckBox(_('Normalise brightness'))
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
+        self.stripes = QtWidgets.QCheckBox(_('Remove edge stripes'))
+        self.stripes.setToolTip(_('Removes fine stripes that alternate from column to column (row to '
+                                  'row)\nat the image edges. They come from the colour interpolation '
+                                  'and remain\nwhere only few frames cover the image (e.g. drift). '
+                                  'Strong sharpening makes them visible.'))
         self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
         self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes'))
         self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes: planet mode on '
@@ -589,6 +594,7 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(self.two_pass)
         form.addRow(_('Minimum overlap'), self.overlap)
         form.addRow(_('Crop edges below'), self.coverage)
+        form.addRow(self.stripes)
         form.addRow(_('Dark / bias'), cal_rows[0])
         form.addRow(_('Subtract'), self.cal_mode)
         form.addRow(_('Flat'), cal_rows[1])
@@ -716,6 +722,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.defects.setChecked(s.value('defects', 'true') in (True, 'true'))
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
+        self.stripes.setChecked(s.value('edge_stripes', 'false') in (True, 'true'))
         self.moons.setChecked(s.value('moons', 'true') in (True, 'true'))
         self.impacts.setChecked(s.value('impacts', 'false') in (True, 'true'))
         dr = s.value('derot', 'off')
@@ -743,6 +750,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('defects', self.defects.isChecked())
         s.setValue('combine', self.combine.isChecked())
         s.setValue('adc', self.adc.isChecked())
+        s.setValue('edge_stripes', self.stripes.isChecked())
         s.setValue('moons', self.moons.isChecked())
         s.setValue('impacts', self.impacts.isChecked())
         s.setValue('derot', ('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()])
@@ -769,6 +777,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       min_coverage=self.coverage.value() / 100.,
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
+                      edge_stripes=self.stripes.isChecked(),
                       track_moons=self.moons.isChecked(),
                       impact_check=self.impacts.isChecked(),
                       derotate=('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()],
