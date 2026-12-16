@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.7
+- Planet mode: the result shows the field of the **first frame** of the recording (Peter: with
+  drift Jupiter ended at the upper image edge, framed by the median position of all frames).
+  The crop keeps this field; only edges that almost no frame covers are removed. The planet
+  may lie close to the edge as in the recording (e.g. to get the moons in); before, at least
+  15 % of its size was forced as margin. Tested: Jupiter2, Mars, Saturn1 and a drift simulation
+  (-50 ... +30 px): planet within 1-2 px of its position in the first frame
+- Fixed a sign in the planet box used to place the canvas (hidden so far because the sharpest
+  frame, the alignment reference, has no shift)
+
 ## 0.17.6
 - Clearer log with "Select best frames per image region": all frames are read while stacking,
   each region uses only its best x %. The log now says so ("Local selection: 80 regions, per

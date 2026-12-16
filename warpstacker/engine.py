@@ -1127,6 +1127,11 @@ class Stacker:
         # drift - the result was cropped to a narrow strip.)
         cy = -float(np.median(dy[cand_sorted[:nsel]]))
         cx = -float(np.median(dx[cand_sorted[:nsel]]))
+        if p.mode == 'planet' and np.isfinite(dy[0]) and np.isfinite(dx[0]):
+            # planet mode: the result shows the field of the very first frame of the recording
+            # (Peter: the planet must stay where it is in the first frame, not move with the
+            # median position of all frames - with drift it ended at the image edge)
+            cy, cx = -float(dy[0]), -float(dx[0])
         if p.mode == 'planet':
             # the canvas keeps the field of the recording (moons far from the planet stay in the
             # image) and is only moved as far as needed so that the planet lies completely
@@ -1139,9 +1144,13 @@ class Stacker:
                 if len(ys_):
                     Hf, Wf = 2 * mb.shape[0], 2 * mb.shape[1]
                     # planet box in canvas coordinates (canvas pos = frame pos + d_best - o)
-                    y0p, y1p = 2. * ys_.min() + float(dy[best]), 2. * ys_.max() + float(dy[best])
-                    x0p, x1p = 2. * xs_.min() + float(dx[best]), 2. * xs_.max() + float(dx[best])
-                    m = 0.15 * max(y1p - y0p, x1p - x0p) + 16.
+                    # (canvas pos = frame pos - d - o, see shifts below; d_best is ~0 as the
+                    # best frame is the alignment reference, so the former + sign was hidden)
+                    y0p, y1p = 2. * ys_.min() - float(dy[best]), 2. * ys_.max() - float(dy[best])
+                    x0p, x1p = 2. * xs_.min() - float(dx[best]), 2. * xs_.max() - float(dx[best])
+                    # only make sure the planet is inside; it may lie close to the edge, as in
+                    # the recording (Peter frames Jupiter at the edge to get the moons in)
+                    m = 8.
 
                     def fit(o, a, b, n):
                         if b - a + 2 * m >= n:            # planet larger than the canvas
@@ -1155,6 +1164,11 @@ class Stacker:
             except Exception:
                 pass
         oy, ox = int(round(cy)), int(round(cx))
+        # field of the first frame in canvas coordinates (kept by the crop in planet mode)
+        self._first_field = None
+        if p.mode == 'planet' and np.isfinite(dy[0]) and np.isfinite(dx[0]):
+            fy0, fx0 = -oy - float(dy[0]), -ox - float(dx[0])
+            self._first_field = (fy0, fy0 + H, fx0, fx0 + W)
         # d_i maps canvas -> frame: frame_i(x + d_i) ~ ref(x); with canvas = ref shifted by o:
         # canvas(x) = ref(x + o)  ->  frame_i(x + o + d_i)
         shifts = np.stack([dy + oy, dx + ox], 1)
@@ -1303,6 +1317,16 @@ class Stacker:
                 m = 12
                 keep = (max(int(ys.min()) - m, 0), min(int(ys.max()) + m + 1, img.shape[0]),
                         max(int(xs.min()) - m, 0), min(int(xs.max()) + m + 1, img.shape[1]))
+        ff = getattr(self, '_first_field', None)
+        if ff is not None:
+            # keep the field of the first frame, except edges that (almost) no frame covers
+            c0 = self._crop(self.count, 0.1)
+            Hc, Wc = self.count.shape
+            k2 = (max(int(math.ceil(ff[0])), c0[0], 0), min(int(ff[1]), c0[1], Hc),
+                  max(int(math.ceil(ff[2])), c0[2], 0), min(int(ff[3]), c0[3], Wc))
+            if k2[1] > k2[0] and k2[3] > k2[2]:
+                keep = k2 if keep is None else (min(keep[0], k2[0]), max(keep[1], k2[1]),
+                                                min(keep[2], k2[2]), max(keep[3], k2[3]))
         crop = self._crop(self.count, p.min_coverage, keep)
         y0, y1, x0, x1 = crop
         if keep is not None and self.count[keep[0]:keep[1], keep[2]:keep[3]].min() < \
