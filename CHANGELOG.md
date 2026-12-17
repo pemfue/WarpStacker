@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.18.5
+- **Fix: column / row stripes came from the dispersion correction.** The sub-pixel Fourier shift
+  of red and blue padded the image only 32 px by mirroring; at the wrap-around the FFT saw a jump
+  that rang with 1/distance far into the image as a 2-px column alternation in R and B (strongest
+  at the edges, opposite sign left/right, still a few grey values in the middle, visible in dark
+  parts after black point + sharpening; green was always clean). Now the shift runs separably on
+  the mirror-symmetric extension (periodic and continuous, no jump). Peter's 204916 (33 %):
+  edge alternation R/B 32/27 -> below 0.3 grey values; 201553 night side 8-10 -> 0.2.
+  "Remove column stripes" is rarely needed now.
+
 ## 0.18.4
 - New option **"Only common overlap (like PSS)"** directly below "Two passes" (Peter; CLI
   `--common-overlap`, off by default): keeps only the area that all frames cover, so no thinly

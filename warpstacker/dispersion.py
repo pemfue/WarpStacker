@@ -8,7 +8,8 @@ Measurement: windowed phase correlation of the high-pass filtered, contrast norm
 (brightness and colour differences between the channels do not matter), sub-pixel accurate to
 ~0.02 px by a matrix-multiply DFT upsampling of the correlation peak.
 Correction: Fourier shift of the red and blue channel (exact interpolation for the oversampled
-stack, no blur from resizing up and down as in PSS), reflected border padding.
+stack, no blur from resizing up and down as in PSS) on the mirror-symmetric extension
+(no ringing from the image borders).
 """
 import numpy as np
 import cv2
@@ -56,14 +57,26 @@ def measure_shift(ref, img, up=50):
     return -sy, -sx
 
 
-def fourier_shift(ch, dy, dx, pad=32):
-    """out(x) = ch(x - d) with exact (band-limited) interpolation."""
-    p = cv2.copyMakeBorder(ch.astype(np.float64), pad, pad, pad, pad, cv2.BORDER_REFLECT)
-    h, w = p.shape
-    fy = np.fft.fftfreq(h)[:, None]
-    fx = np.fft.rfftfreq(w)[None, :]
-    F = np.fft.rfft2(p) * np.exp(-2j * np.pi * (fy * dy + fx * dx))
-    out = np.fft.irfft2(F, s=(h, w))[pad:-pad, pad:-pad]
+def _shift_axis(a, d, axis):
+    """Band-limited shift along one axis on the mirror-symmetric extension [a, flip(a)].
+    The extension is periodic AND continuous, so the FFT sees no jump at the wrap-around
+    (a jump there rings with 1/distance far into the image: 2-px column/row stripes)."""
+    n = a.shape[axis]
+    ext = np.concatenate([a, np.flip(a, axis)], axis=axis)
+    f = np.fft.rfftfreq(2 * n)
+    f = f[:, None] if axis == 0 else f[None, :]
+    F = np.fft.rfft(ext, axis=axis) * np.exp(-2j * np.pi * f * d)
+    out = np.fft.irfft(F, n=2 * n, axis=axis)
+    return out[:n] if axis == 0 else out[:, :n]
+
+
+def fourier_shift(ch, dy, dx):
+    """out(x) = ch(x - d) with exact (band-limited) interpolation, mirrored borders."""
+    out = ch.astype(np.float64)
+    if dx:
+        out = _shift_axis(out, dx, 1)
+    if dy:
+        out = _shift_axis(out, dy, 0)
     return out.astype(np.float32)
 
 
