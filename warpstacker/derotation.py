@@ -128,6 +128,10 @@ def image_sign(geom):
     return 1. if ev[1] > 0 else -1.
 
 
+# offset field parts that do not depend on the rotation angle, per geometry + image size
+_PRE_CACHE = {}
+
+
 class Geometry:
     """Planet in the image. axis_deg: direction of the polar axis (0 = horizontal);
     tilt_deg: tilt of the axis towards the observer, > 0 = the pole at the TOP of the image
@@ -169,6 +173,61 @@ class Geometry:
     FORESHORT = 0.6             # weight 0 below mu/mu_ref = 0.4, full above 0.7
     RES_SIGMA = 0.012           # tolerated uncorrected rotation in the limb zone (fraction of re)
 
+    def _pre(self, shape):
+        """Everything of the offset field that does not depend on the rotation angle: the
+        visible surface point (x, y, z) of every pixel, limb taper, weight ramp. Computed once
+        per geometry and image size and kept (0.18.1: before, it was recomputed for every frame;
+        the rotation itself is x2 = x cos d + z sin d, z2 = z cos d - x sin d)."""
+        h, w = shape
+        key = (self.cx, self.cy, self.re, self.rp, self.axis_deg, self.tilt_deg, h, w)
+        pre = _PRE_CACHE.get(key)
+        if pre is not None:
+            return pre
+        ramp = max(0.03 * self.re, 1.)          # weight ramp outside the limb (px)
+        r = max(self.re, self.rp) + ramp + 2
+        x0, x1 = max(int(self.cx - r), 0), min(int(self.cx + r) + 1, w)
+        y0, y1 = max(int(self.cy - r), 0), min(int(self.cy + r) + 1, h)
+        if x1 <= x0 or y1 <= y0:
+            pre = {'box': None}
+        else:
+            yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+            dx, dy = xx - self.cx, yy - self.cy
+            u = (dx * self.e[0] + dy * self.e[1])
+            v = (dx * self.a[0] + dy * self.a[1])
+            cb, sb = math.cos(self.b), math.sin(self.b)
+            x = u / self.re
+            s2 = x * x + (v / self.ra) ** 2
+            inside = s2 < 1.
+            # outside: projected onto the limb (only used for the weight ramp)
+            sn = np.sqrt(np.maximum(s2, 1.))
+            x = x / sn
+            v = v / sn
+            c = np.sqrt(np.clip(1. - x * x, 1e-9, 1.))
+            # visible intersection: (y, z) = c (sin psi, cos psi), v = c * A * sin(psi - beta)
+            A = self.ra
+            beta = math.atan2(self.re * sb, self.rp * cb)
+            psi = beta + np.arcsin(np.clip(v / (c * A), -1., 1.))
+            y = c * np.sin(psi)
+            z = c * np.cos(psi)
+            # fade the derotation out towards the limb (mu_ref -> 0): the limb itself does not
+            # move and is blurred by the seeing in every frame. Fully derotated, the outermost
+            # strip gets unblurred samples from further inside -> artificially hard limb ->
+            # rings when sharpened
+            mur = (self.rp * y * sb + self.re * z * cb) / self.re
+            tp = 1.
+            if self.TAPER > 0:
+                tp = np.clip(mur / self.TAPER, 0., 1.)
+                tp = tp * tp * (3. - 2. * tp)
+            pre = dict(box=(y0, y1, x0, x1), u=u, v=v, x=x, y=y, z=z, inside=inside, tp=tp,
+                       rxz=np.sqrt(x * x + z * z), zmin=-self.rp * y * sb / (self.re * cb),
+                       vy=self.rp * y * cb, ysb=self.rp * y * sb, cb=cb, sb=sb,
+                       mur0=np.maximum(mur, 1e-3),
+                       t=np.clip((sn - 1.) * self.re / ramp, 0., 1.))
+        if len(_PRE_CACHE) >= 8:
+            _PRE_CACHE.clear()
+        _PRE_CACHE[key] = pre
+        return pre
+
     def offsets(self, shape, delta, weights=False):
         """Offset field (ox, oy) for a rotation by delta (radians): ref(x) ~ frame(x + o(x)).
         weights=True: also a weight map (1 outside the planet), 0 where the point seen at the
@@ -177,75 +236,48 @@ class Geometry:
         ox = np.zeros((h, w), np.float32)
         oy = np.zeros((h, w), np.float32)
         wt = np.ones((h, w), np.float32) if weights else None
-        ramp = max(0.03 * self.re, 1.)          # weight ramp outside the limb (px)
-        r = max(self.re, self.rp) + ramp + 2
-        x0, x1 = max(int(self.cx - r), 0), min(int(self.cx + r) + 1, w)
-        y0, y1 = max(int(self.cy - r), 0), min(int(self.cy + r) + 1, h)
-        if x1 <= x0 or y1 <= y0 or delta == 0:
+        if delta == 0:
             return (ox, oy, wt) if weights else (ox, oy)
-        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
-        dx, dy = xx - self.cx, yy - self.cy
-        u = (dx * self.e[0] + dy * self.e[1])
-        v = (dx * self.a[0] + dy * self.a[1])
-        cb, sb = math.cos(self.b), math.sin(self.b)
-        x = u / self.re
-        s2 = x * x + (v / self.ra) ** 2
-        inside = s2 < 1.
-        # outside: projected onto the limb (only used for the weight ramp)
-        sn = np.sqrt(np.maximum(s2, 1.))
-        x = x / sn
-        v = v / sn
-        c = np.sqrt(np.clip(1. - x * x, 1e-9, 1.))
-        # visible intersection: (y, z) = c (sin psi, cos psi), v = c * A * sin(psi - beta)
-        A = self.ra
-        beta = math.atan2(self.re * sb, self.rp * cb)
-        psi = beta + np.arcsin(np.clip(v / (c * A), -1., 1.))
-        y = c * np.sin(psi)
-        z = c * np.cos(psi)
-        rxz = np.sqrt(x * x + z * z)
-        lam = np.arctan2(x, z) + delta
-        x2 = rxz * np.sin(lam)
-        z2 = rxz * np.cos(lam)
+        P = self._pre(shape)
+        if P['box'] is None:
+            return (ox, oy, wt) if weights else (ox, oy)
+        y0, y1, x0, x1 = P['box']
+        x, z, rxz, inside, tp = P['x'], P['z'], P['rxz'], P['inside'], P['tp']
+        cb, sb = P['cb'], P['sb']
+        cd, sd = math.cos(delta), math.sin(delta)
+        # rotation about the polar axis by delta (same as rxz * sin / cos(atan2(x, z) + delta))
+        x2 = x * cd + z * sd
+        z2u = z * cd - x * sd
         # stay on the visible side (z' >= 0): z2 >= -rp y sb / (re cb)
-        zmin = -self.rp * y * sb / (self.re * cb)
-        hidden = z2 < zmin
-        z2 = np.where(hidden, np.clip(zmin, -rxz, rxz), z2)
+        zmin = P['zmin']
+        hidden = z2u < zmin
+        z2 = np.where(hidden, np.clip(zmin, -rxz, rxz), z2u)
         x2 = np.where(hidden, np.sign(x2) * np.sqrt(np.clip(rxz * rxz - z2 * z2, 0, None)), x2)
         u2 = self.re * x2
-        v2 = self.rp * y * cb - self.re * z2 * sb
-        # fade the derotation out towards the limb (mu_ref -> 0): the limb itself does not move
-        # and is blurred by the seeing in every frame. Fully derotated, the outermost strip gets
-        # unblurred samples from further inside -> artificially hard limb -> rings when sharpened
-        tp = 1.
-        if self.TAPER > 0:
-            mur = (self.rp * y * sb + self.re * z * cb) / self.re
-            tp = np.clip(mur / self.TAPER, 0., 1.)
-            tp = tp * tp * (3. - 2. * tp)
-        du = np.where(inside, (u2 - u) * tp, 0.).astype(np.float32)
-        dv = np.where(inside, (v2 - v) * tp, 0.).astype(np.float32)
+        v2 = P['vy'] - self.re * z2 * sb
+        dU = u2 - P['u']
+        dV = v2 - P['v']
+        du = np.where(inside, dU * tp, 0.).astype(np.float32)
+        dv = np.where(inside, dV * tp, 0.).astype(np.float32)
         ox[y0:y1, x0:x1] = du * self.e[0] + dv * self.a[0]
         oy[y0:y1, x0:x1] = du * self.e[1] + dv * self.a[1]
         if not weights:
             return ox, oy
         # cosine of the emission angle in the frame (z' of the rotated point, unclamped)
-        x2u = rxz * np.sin(lam)
-        z2u = rxz * np.cos(lam)
-        mu = (self.rp * y * sb + self.re * z2u * cb) / self.re
-        del x2u
+        mu = (P['ysb'] + self.re * z2u * cb) / self.re
         wv = np.clip((mu - self.MU0) / (self.MU1 - self.MU0), 0., 1.)
         if self.FORESHORT > 0:
             # resolution: a frame that sees the point more obliquely than the reference time
             # (long recordings, > 10 deg) only adds a stretched, blurred copy -> less weight
-            mur0 = np.maximum((self.rp * y * sb + self.re * z * cb) / self.re, 1e-3)
-            fr = np.clip((mu / mur0 - (1. - self.FORESHORT)) / (0.5 * self.FORESHORT), 0., 1.)
+            fr = np.clip((mu / P['mur0'] - (1. - self.FORESHORT)) / (0.5 * self.FORESHORT), 0., 1.)
             wv = wv * fr
         # outside the limb the weight rises from its limb value to 1 within `ramp` px: a jump
         # (inside few frames, outside all) left a seam = thin double ring at the limb
-        t = np.clip((sn - 1.) * self.re / ramp, 0., 1.)
+        t = P['t']
         # not derotated near the limb: there a frame is valid as long as the rotation it is not
         # corrected for (the faded-out part of the offset) stays small. Long recordings (many
         # videos, > 10 deg) left a ghost limb / smear there when every frame counted fully
-        res = (1. - tp) * np.sqrt((u2 - u) ** 2 + (v2 - v) ** 2)
+        res = (1. - tp) * np.sqrt(dU ** 2 + dV ** 2)
         wres = np.exp(-0.5 * (res / (self.RES_SIGMA * self.re)) ** 2)
         # the residual also applies to the partly derotated part: with tp between 0 and 1 the
         # sample comes from a position between the right one and the non-derotated one, a

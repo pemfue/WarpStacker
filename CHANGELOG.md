@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.1
+- Derotation faster, results bit-identical (Peter's suggestions): everything of the offset field
+  that does not depend on the rotation angle (visible surface point of every pixel, limb taper,
+  weight ramp) is computed once per geometry and kept; per frame only the rotation
+  x2 = x cos d + z sin d, z2 = z cos d - x sin d remains (before: arcsin, arctan2, sin, cos on
+  every pixel of every frame). Offset field 2.4x faster
+- Direction test (direction of rotation x tilted pole = 4 combinations): every frame is read
+  and shifted once and derotated with all combinations in the same pass (before: read 4 times),
+  split into parts of about 4 frames so that all cores work and the progress bar moves
+- Progress bar updates more often for short task lists
+- Jupiter 1500 frames, 10 min / 6 deg rotation, 4 cores: "Derotation prepared" 7.9 -> 1.6 s,
+  stacking 18.1 -> 12.1 s, total 33.2 -> 19.6 s; TIFF bit-identical (fork and threads mode)
+
 ## 0.18.0
 - New option **"Remove edge stripes"** (GUI below "Crop edges below", CLI `--edge-stripes`, off by
   default): removes fine stripes that alternate from column to column at the left / right edge

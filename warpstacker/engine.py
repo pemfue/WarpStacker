@@ -447,13 +447,28 @@ def _derot_half(img, valid, i, weighted=True):
     delta = float(deltas[i])
     if delta == 0.:
         return (img, valid, 1.) if weighted == 'split' else (img, valid)
+    return _derot_geom(img, valid, geom, delta, weighted and _G.get('derot_vis', True), weighted)
+
+
+def _grid(h, w):
+    """Pixel coordinate grids (cached per size)."""
+    g = _G.get('_grid')
+    if g is None or g[0].shape != (h, w):
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        g = _G['_grid'] = (yy, xx)
+    return g
+
+
+def _derot_geom(img, valid, geom, delta, vis, weighted):
+    """_derot_half for a given geometry (full res canvas coordinates) and rotation delta.
+    vis=False: pure geometry, no visibility weights (direction test)."""
     h, w = img.shape
-    if weighted and _G.get('derot_vis', True):
+    if vis:
         ox, oy, wt = geom.scaled(2.).offsets((h, w), delta, weights=True)
     else:                       # direction test: pure geometry, no visibility weights
         ox, oy = geom.scaled(2.).offsets((h, w), delta)
         wt = 1.
-    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    yy, xx = _grid(h, w)
     mx, my = xx + ox, yy + oy
     # parts not visible (or only at a grazing angle) in this frame get no weight. The image is
     # weighted too: callers average with sum(img) / sum(valid) (an unweighted image here made
@@ -598,6 +613,35 @@ def _segment_mean(indices):
     tt = _G.get('times')
     tm = float(np.mean(tt[np.asarray(indices)])) if tt is not None else float(np.mean(indices))
     return acc / np.maximum(wa, 1e-3), tm, wa / max(len(indices), 1)
+
+
+def _segment_combos(indices):
+    """Direction test of the derotation: the frames are read and shifted ONCE and derotated
+    with every combination (direction x tilt) in _G['derot_combos']; returns the sums per
+    combination (0.18.1: before, every combination read all frames again)."""
+    p = _G['p']
+    shape = _G['half_shape']
+    combos = _G['derot_combos']
+    acc = [np.zeros(shape, np.float32) for _c in combos]
+    wa = [np.zeros(shape, np.float32) for _c in combos]
+    for i in indices:
+        d = _G['shifts'][i]
+        m = _canon(_half_mono(_raw(i), p.bayer), i) * _G['gains'][i]
+        out, valid = _shift_image(m, d[0] / 2, d[1] / 2, shape)
+        for k, (geom, deltas) in enumerate(combos):
+            delta = float(deltas[i])
+            if delta == 0.:
+                o, v_ = out, valid
+            else:
+                o, v_ = _derot_geom(out, valid, geom, delta, False, True)
+            acc[k] += o
+            wa[k] += v_
+    return acc, wa
+
+
+def _segment_combos_part(part):
+    j, seg, indices = part
+    return j, seg, _segment_combos(indices)
 
 
 def _gust_frames(dy, dx, starts, H, W):
@@ -903,9 +947,10 @@ class Stacker:
             ex = ThreadPoolExecutor(self._nproc())
             try:
                 futs = [ex.submit(func, it) for it in items]
+                step = max(1, min(16, n // 20))
                 for k, f in enumerate(as_completed(futs)):
                     out.append(f.result())
-                    if k % 16 == 0:
+                    if k % step == 0:
                         self.progress(stage, (k + 1) / n)
                         if self._cancel.is_set():
                             raise Cancelled()
@@ -914,10 +959,11 @@ class Stacker:
             self.progress(stage, 1.)
             return out
         ctx = mp.get_context('fork')
+        step = max(1, min(16, n // 20))
         with ctx.Pool(self._nproc(), initializer=_init_worker) as pool:
             for k, r in enumerate(pool.imap_unordered(func, items, chunksize=chunks)):
                 out.append(r)
-                if k % 16 == 0:
+                if k % step == 0:
                     self.progress(stage, (k + 1) / n)
                     if self._cancel.is_set():
                         pool.terminate()
@@ -1505,22 +1551,38 @@ class Stacker:
             scores = None
         else:
             scores = {}
-            _G['derot_vis'] = False
             g2 = geom.scaled(2.)
             yy, xx = np.mgrid[0:hh, 0:hw]
             u = ((xx - g2.cx) * g2.e[0] + (yy - g2.cy) * g2.e[1]) / g2.re
             v = ((xx - g2.cx) * g2.a[0] + (yy - g2.cy) * g2.a[1]) / g2.ra
             inner = u * u + v * v < 0.7
+            # every frame is read once and derotated with all combinations (0.18.1); small
+            # parts (about 4 frames) so that all cores work and the progress bar moves
+            combos, keys = [], []
             for tl in tilts:
                 gt = derotation.estimate(ref, p.derotate, p.derot_axis, tl).scaled(0.5)
                 for sg in signs:
-                    _G['derot'] = (gt, sg * w * (times - t_ref))
-                    res = self._pool_map(_segment_mean, [early, late], _('Derotation'), chunks=1)
-                    a, b = res[0][0], res[1][0]
-                    ha = a - cv2.GaussianBlur(a, (0, 0), 4.)
-                    hb = b - cv2.GaussianBlur(b, (0, 0), 4.)
-                    scores[(sg, tl)] = float(np.corrcoef(ha[inner], hb[inner])[0, 1])
-            _G['derot_vis'] = True
+                    combos.append((gt, sg * w * (times - t_ref)))
+                    keys.append((sg, tl))
+            _G['derot_combos'] = combos
+            nb = max(1, min(len(early) // 4, 4 * self._nproc()))
+            parts = [('e', list(c)) for c in np.array_split(early, nb) if len(c)] + \
+                    [('l', list(c)) for c in np.array_split(late, nb) if len(c)]
+            parts = [(j,) + pt for j, pt in enumerate(parts)]
+            res = sorted(self._pool_map(_segment_combos_part, parts, _('Derotation'), chunks=1),
+                         key=lambda r: r[0])           # fixed order of the sums
+            res = [r[1:] for r in res]
+            _G.pop('derot_combos', None)
+            for k, key in enumerate(keys):
+                sums = {}
+                for seg, (acc, wa) in res:
+                    a0, w0 = sums.get(seg, (0., 0.))
+                    sums[seg] = (a0 + acc[k], w0 + wa[k])
+                a = sums['e'][0] / np.maximum(sums['e'][1], 1e-3)
+                b = sums['l'][0] / np.maximum(sums['l'][1], 1e-3)
+                ha = a - cv2.GaussianBlur(a, (0, 0), 4.)
+                hb = b - cv2.GaussianBlur(b, (0, 0), 4.)
+                scores[key] = float(np.corrcoef(ha[inner], hb[inner])[0, 1])
             sign, tilt = max(scores, key=scores.get)
             self.log(_('Derotation: match early/late: ') + ', '.join(
                 _('clouds %s%s %.4f') % (dir_word(sg),
