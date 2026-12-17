@@ -98,6 +98,7 @@ class Params:
         self.ref_first_video = True      # several videos: reference only from the first one
         self.two_pass = False            # 2nd pass: reference = warp corrected stack of pass 1
         self.dispersion = True           # correct atmospheric dispersion (R/B against G)
+        self.common_overlap = False      # crop to the area covered by ALL frames (like PSS)
         self.edge_stripes = False        # remove 2-px column / row stripes (edges, dark parts)
         self.track_moons = True          # planet mode: follow moons moving through the field
         self.derotate = 'off'            # 'off', 'Jupiter', 'Saturn', 'Mars' (planet mode)
@@ -1374,10 +1375,13 @@ class Stacker:
             if k2[1] > k2[0] and k2[3] > k2[2]:
                 keep = k2 if keep is None else (min(keep[0], k2[0]), max(keep[1], k2[1]),
                                                 min(keep[2], k2[2]), max(keep[3], k2[3]))
-        crop = self._crop(self.count, p.min_coverage, keep)
+        cov = 0.999 if getattr(p, 'common_overlap', False) else p.min_coverage
+        crop = self._crop(self.count, cov, keep)
+        if cov > p.min_coverage:
+            self.log(_('Only the common overlap of all frames is kept'))
         y0, y1, x0, x1 = crop
         if keep is not None and self.count[keep[0]:keep[1], keep[2]:keep[3]].min() < \
-                p.min_coverage * float(np.percentile(self.count, 90)):
+                cov * float(np.percentile(self.count, 90)):
             self.log(_('Note: parts of the planet are only contained in some of the frames (planet near the frame edge in some videos) - more noise there.'))
         img = img[y0:y1, x0:x1]
         if getattr(p, 'edge_stripes', False):

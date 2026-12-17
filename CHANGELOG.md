@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.4
+- New option **"Only common overlap (like PSS)"** directly below "Two passes" (Peter; CLI
+  `--common-overlap`, off by default): keeps only the area that all frames cover, so no thinly
+  covered edges (few frames, more noise, edge stripes) remain; same as "Crop edges below" at
+  100 %, which is greyed out while the option is on. Planet mode still never cuts the planet.
+  Test: 380 px drift, 33 %: 416 px wide with 365-614 frames per pixel -> 192 px wide, every pixel
+  from all 614 frames
+
 ## 0.18.3
 - Option renamed **"Remove column stripes"** (was "Remove edge stripes", CLI `--stripes`, old
   `--edge-stripes` still works). It now also works in **dark parts** (night side, shadows):

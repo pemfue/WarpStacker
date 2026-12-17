@@ -494,6 +494,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.norm = QtWidgets.QCheckBox(_('Normalise brightness'))
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
+        self.overlap_all = QtWidgets.QCheckBox(_('Only common overlap (like PSS)'))
+        self.overlap_all.setToolTip(_('Keeps only the part of the image that ALL frames cover (no thin edges\n'
+                                      'from few frames, no edge stripes). With strong drift much of the field\n'
+                                      'is lost. Replaces "Crop edges below". Planet mode never cuts the planet.'))
+        self.overlap_all.toggled.connect(lambda on: self.coverage.setEnabled(not on))
         self.stripes = QtWidgets.QCheckBox(_('Remove column stripes'))
         self.stripes.setToolTip(_('Removes fine stripes that alternate from column to column (row to '
                                   'row).\nThey come from the colour interpolation and the sensor offset; '
@@ -593,6 +598,7 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Tilt towards Earth'), self.tilt)
         form.addRow(self.combine)
         form.addRow(self.two_pass)
+        form.addRow(self.overlap_all)
         form.addRow(self.stripes)
         form.addRow(_('Minimum overlap'), self.overlap)
         form.addRow(_('Crop edges below'), self.coverage)
@@ -724,6 +730,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
         self.stripes.setChecked(s.value('edge_stripes', 'false') in (True, 'true'))
+        self.overlap_all.setChecked(s.value('common_overlap', 'false') in (True, 'true'))
+        self.coverage.setEnabled(not self.overlap_all.isChecked())
         self.moons.setChecked(s.value('moons', 'true') in (True, 'true'))
         self.impacts.setChecked(s.value('impacts', 'false') in (True, 'true'))
         dr = s.value('derot', 'off')
@@ -752,6 +760,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('combine', self.combine.isChecked())
         s.setValue('adc', self.adc.isChecked())
         s.setValue('edge_stripes', self.stripes.isChecked())
+        s.setValue('common_overlap', self.overlap_all.isChecked())
         s.setValue('moons', self.moons.isChecked())
         s.setValue('impacts', self.impacts.isChecked())
         s.setValue('derot', ('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()])
@@ -779,6 +788,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
                       edge_stripes=self.stripes.isChecked(),
+                      common_overlap=self.overlap_all.isChecked(),
                       track_moons=self.moons.isChecked(),
                       impact_check=self.impacts.isChecked(),
                       derotate=('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()],

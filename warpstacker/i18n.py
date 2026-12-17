@@ -523,6 +523,11 @@ DE = {
     'videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)': 'Videos (AVI, SER) oder Ordner mit Einzelbildern (TIFF, PNG, FITS, DNG, CR2, ...)',
     'Minimum overlap': 'Mindest-Überlappung',
     'Crop edges below': 'Ränder beschneiden ab',
+    'Only common overlap (like PSS)': 'Nur gemeinsamer Überlapp (wie PSS)',
+    'Keeps only the part of the image that ALL frames cover (no thin edges\nfrom few frames, no edge stripes). With strong drift much of the field\nis lost. Replaces "Crop edges below". Planet mode never cuts the planet.':
+        'Behält nur den Teil des Bildes, den ALLE Bilder abdecken (keine dünn belegten\nRänder, keine Randstreifen). Bei starker Drift geht viel Bildfeld verloren.\nErsetzt „Ränder beschneiden ab“. Im Planetenmodus wird nie in den Planeten geschnitten.',
+    'keep only the area covered by all frames (like PSS)': 'nur die Fläche behalten, die alle Bilder abdecken (wie PSS)',
+    'Only the common overlap of all frames is kept': 'Nur der gemeinsame Überlapp aller Bilder wird behalten',
     'Remove column stripes': 'Spaltenstreifen entfernen',
     'Removes fine stripes that alternate from column to column (row to row).\nThey come from the colour interpolation and the sensor offset; they remain at the image edges\n(few frames, e.g. drift) and in dark parts (night side, shadows).\nA tight black point plus sharpening makes them clearly visible.':
         'Entfernt feine Streifen, die von Spalte zu Spalte (Zeile zu Zeile) wechseln.\nSie entstehen bei der Farbinterpolation und durch den Sensor-Offset; sie bleiben an den Bildrändern\n(wenige Bilder, z. B. Drift) und in dunklen Gebieten (Nachtseite, Schatten).\nEin knapper Schwarzpunkt plus Schärfen macht sie deutlich sichtbar.',
@@ -1044,6 +1049,11 @@ ES = {
     'videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)': 'vídeos (AVI, SER) o carpetas de imágenes sueltas (TIFF, PNG, FITS, DNG, CR2, ...)',
     'Minimum overlap': 'Solapamiento mínimo',
     'Crop edges below': 'Recortar bordes bajo',
+    'Only common overlap (like PSS)': 'Solo solapamiento común (como PSS)',
+    'Keeps only the part of the image that ALL frames cover (no thin edges\nfrom few frames, no edge stripes). With strong drift much of the field\nis lost. Replaces "Crop edges below". Planet mode never cuts the planet.':
+        'Conserva solo la parte de la imagen que cubren TODAS las imágenes (sin bordes\ncon pocas imágenes ni rayas de borde). Con mucha deriva se pierde bastante campo.\nSustituye a «Recortar bordes bajo». En modo planeta nunca se recorta el planeta.',
+    'keep only the area covered by all frames (like PSS)': 'conservar solo el área que cubren todas las imágenes (como PSS)',
+    'Only the common overlap of all frames is kept': 'Solo se conserva el solapamiento común de todas las imágenes',
     'Remove column stripes': 'Eliminar rayas de columnas',
     'Removes fine stripes that alternate from column to column (row to row).\nThey come from the colour interpolation and the sensor offset; they remain at the image edges\n(few frames, e.g. drift) and in dark parts (night side, shadows).\nA tight black point plus sharpening makes them clearly visible.':
         'Elimina rayas finas que alternan de columna en columna (de fila en fila).\nProvienen de la interpolación de color y del offset del sensor; quedan en los bordes\n(pocas imágenes, p. ej. deriva) y en zonas oscuras (lado nocturno, sombras).\nUn punto negro ajustado más enfoque las hace muy visibles.',
