@@ -76,8 +76,8 @@ def main(argv=None):
     a.add_argument('--impact-sigma', type=float, default=7.0,
                    help=_('threshold for impact flashes in sigma (default 7)'))
     a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))
-    a.add_argument('--edge-stripes', action='store_true',
-                   help=_('remove 2-px column / row stripes at the image edges'))
+    a.add_argument('--stripes', '--edge-stripes', dest='edge_stripes', action='store_true',
+                   help=_('remove 2-px column / row stripes (image edges, dark parts)'))
     a.add_argument('--fast', action='store_true', help=_('flow at quarter resolution'))
     a.add_argument('--dark', default='',
                    help=_('dark or bias: image, video or folder of images (averaged)'))

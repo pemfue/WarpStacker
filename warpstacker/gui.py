@@ -494,11 +494,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.norm = QtWidgets.QCheckBox(_('Normalise brightness'))
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
-        self.stripes = QtWidgets.QCheckBox(_('Remove edge stripes'))
+        self.stripes = QtWidgets.QCheckBox(_('Remove column stripes'))
         self.stripes.setToolTip(_('Removes fine stripes that alternate from column to column (row to '
-                                  'row)\nat the image edges. They come from the colour interpolation '
-                                  'and remain\nwhere only few frames cover the image (e.g. drift). '
-                                  'Strong sharpening makes them visible.'))
+                                  'row).\nThey come from the colour interpolation and the sensor offset; '
+                                  'they remain at the image edges\n(few frames, e.g. drift) and in dark '
+                                  'parts (night side, shadows).\nA tight black point plus sharpening '
+                                  'makes them clearly visible.'))
         self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
         self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes'))
         self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes: planet mode on '
@@ -592,9 +593,9 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Tilt towards Earth'), self.tilt)
         form.addRow(self.combine)
         form.addRow(self.two_pass)
+        form.addRow(self.stripes)
         form.addRow(_('Minimum overlap'), self.overlap)
         form.addRow(_('Crop edges below'), self.coverage)
-        form.addRow(self.stripes)
         form.addRow(_('Dark / bias'), cal_rows[0])
         form.addRow(_('Subtract'), self.cal_mode)
         form.addRow(_('Flat'), cal_rows[1])

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.2
+- Option renamed **"Remove column stripes"** (was "Remove edge stripes", CLI `--stripes`, old
+  `--edge-stripes` still works) and moved directly below "Two passes", visible without scrolling
+  (Peter). It now also works in **dark parts** (night side, shadows): Peter's Moon 2026-12-16
+  201553 showed the same 2-px column alternation over the whole unlit area (only the sensor
+  offset is left there, ~4 of 65535 = 1/5 of the noise); his tight black point clipped every 2nd
+  column to black, which looked like wide stripes when zoomed out. The alternation is now
+  estimated per block of 64 rows (median) instead of over the whole column and interpolated
+  between the blocks: unlit area 4.3 -> 0.14, edges 45 -> 1-5, bright parts change by < 2 % of
+  the noise; 0.3-0.5 s per image. Manuals updated
+
 ## 0.18.1
 - Derotation faster, results bit-identical (Peter's suggestions): everything of the offset field
   that does not depend on the rotation angle (visible surface point of every pixel, limb taper,

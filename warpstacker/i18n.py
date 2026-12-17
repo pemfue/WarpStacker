@@ -523,11 +523,11 @@ DE = {
     'videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)': 'Videos (AVI, SER) oder Ordner mit Einzelbildern (TIFF, PNG, FITS, DNG, CR2, ...)',
     'Minimum overlap': 'Mindest-Überlappung',
     'Crop edges below': 'Ränder beschneiden ab',
-    'Remove edge stripes': 'Randstreifen entfernen',
-    'Removes fine stripes that alternate from column to column (row to row)\nat the image edges. They come from the colour interpolation and remain\nwhere only few frames cover the image (e.g. drift). Strong sharpening makes them visible.':
-        'Entfernt feine Streifen, die an den Bildrändern von Spalte zu Spalte\n(Zeile zu Zeile) wechseln. Sie entstehen bei der Farbinterpolation und bleiben\ndort übrig, wo nur wenige Bilder beitragen (z. B. bei Drift). Starkes Schärfen macht sie sichtbar.',
-    'remove 2-px column / row stripes at the image edges': '2-px-Spalten-/Zeilenstreifen an den Bildrändern entfernen',
-    'Edge stripes removed (largest amplitude %.2f grey values)': 'Randstreifen entfernt (größte Amplitude %.2f Grauwerte)',
+    'Remove column stripes': 'Spaltenstreifen entfernen',
+    'Removes fine stripes that alternate from column to column (row to row).\nThey come from the colour interpolation and the sensor offset; they remain at the image edges\n(few frames, e.g. drift) and in dark parts (night side, shadows).\nA tight black point plus sharpening makes them clearly visible.':
+        'Entfernt feine Streifen, die von Spalte zu Spalte (Zeile zu Zeile) wechseln.\nSie entstehen bei der Farbinterpolation und durch den Sensor-Offset; sie bleiben an den Bildrändern\n(wenige Bilder, z. B. Drift) und in dunklen Gebieten (Nachtseite, Schatten).\nEin knapper Schwarzpunkt plus Schärfen macht sie deutlich sichtbar.',
+    'remove 2-px column / row stripes (image edges, dark parts)': '2-px-Spalten-/Zeilenstreifen entfernen (Bildränder, dunkle Gebiete)',
+    'Column stripes removed (largest amplitude %.2f grey values)': 'Spaltenstreifen entfernt (größte Amplitude %.2f Grauwerte)',
     'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Bilder, die weniger als diesen Anteil mit der Referenz gemeinsam haben\n(Planet am Bildrand, Windstoß), werden verworfen.',
     'Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.': 'Bildränder, die von weniger als diesem Anteil der Bilder bedeckt sind,\nwerden abgeschnitten. Im Planetenmodus wird nie in den Planeten geschnitten.',
     '%s has a different size (%s instead of %s)': '%s hat eine andere Größe (%s statt %s)',
@@ -1044,11 +1044,11 @@ ES = {
     'videos (AVI, SER) or folders of single images (TIFF, PNG, FITS, DNG, CR2, ...)': 'vídeos (AVI, SER) o carpetas de imágenes sueltas (TIFF, PNG, FITS, DNG, CR2, ...)',
     'Minimum overlap': 'Solapamiento mínimo',
     'Crop edges below': 'Recortar bordes bajo',
-    'Remove edge stripes': 'Eliminar rayas de borde',
-    'Removes fine stripes that alternate from column to column (row to row)\nat the image edges. They come from the colour interpolation and remain\nwhere only few frames cover the image (e.g. drift). Strong sharpening makes them visible.':
-        'Elimina rayas finas que alternan de columna en columna (de fila en fila)\nen los bordes de la imagen. Provienen de la interpolación de color y quedan\ndonde solo contribuyen pocas imágenes (p. ej. con deriva). Un enfoque fuerte las hace visibles.',
-    'remove 2-px column / row stripes at the image edges': 'eliminar rayas de 2 px de columnas / filas en los bordes de la imagen',
-    'Edge stripes removed (largest amplitude %.2f grey values)': 'Rayas de borde eliminadas (amplitud máxima %.2f valores de gris)',
+    'Remove column stripes': 'Eliminar rayas de columnas',
+    'Removes fine stripes that alternate from column to column (row to row).\nThey come from the colour interpolation and the sensor offset; they remain at the image edges\n(few frames, e.g. drift) and in dark parts (night side, shadows).\nA tight black point plus sharpening makes them clearly visible.':
+        'Elimina rayas finas que alternan de columna en columna (de fila en fila).\nProvienen de la interpolación de color y del offset del sensor; quedan en los bordes\n(pocas imágenes, p. ej. deriva) y en zonas oscuras (lado nocturno, sombras).\nUn punto negro ajustado más enfoque las hace muy visibles.',
+    'remove 2-px column / row stripes (image edges, dark parts)': 'eliminar rayas de 2 px de columnas / filas (bordes, zonas oscuras)',
+    'Column stripes removed (largest amplitude %.2f grey values)': 'Rayas de columnas eliminadas (amplitud máxima %.2f valores de gris)',
     'Frames that share less than this fraction with the reference\n(planet at the frame edge, gust of wind) are rejected.': 'Se descartan las imágenes que comparten menos de esta fracción\ncon la referencia (planeta en el borde, ráfaga de viento).',
     'Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.': 'Se recortan los bordes cubiertos por menos de esta fracción de las\nimágenes. En modo planeta nunca se recorta el planeta.',
     '%s has a different size (%s instead of %s)': '%s tiene otro tamaño (%s en lugar de %s)',
