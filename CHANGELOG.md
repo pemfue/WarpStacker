@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.18.9
+- **Moon / Sun regions: upside-down videos are detected by cross correlation** (Peter's idea).
+  0.18.8 never turned a video that fills the frame. Now, in surface mode and for frame-filling
+  objects in planet mode, single frames of each video are cross-correlated (phase correlation,
+  any shift) with frames of the first video, unturned and turned by 180° (6 x 6 frame pairs, the
+  best pair counts; single frames because the Moon drifts within a video and a mean is smeared).
+  A video is turned when the 180° match is >= 0.05 and at least 3x the unturned one. Test
+  (Moon region split into 3 videos, one turned by 180°): same orientation 0.81/0.83 against
+  0.06 turned, the turned video found with 0.79 against 0.05; the stack equals the unturned run
+  (high-pass correlation 0.98). Also works in surface mode now (before: planet mode only).
+  Planet disks unchanged (belt direction test from 0.18.8).
+- **Videos of another region are left out** (Peter: no mixed image). A video whose frames hardly
+  match the first video (cross correlation < 0.05 both ways), or which loses more than 80 % of its
+  frames in the global alignment, is left out completely, with a clear line in the log. Test: Moon
+  region + a video of another region: 0.047/0.049 -> left out; same region 0.81-0.83.
+
 ## 0.18.8
 - **Fix: wrong 180° turn when combining Moon videos** (Peter: three AVIs of the same lunar region,
   WarpStacker turned the last one upside down). The rotation test between videos (planet mode)

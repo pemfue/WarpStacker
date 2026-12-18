@@ -39,6 +39,10 @@ DEBAYER_SUFFIX = {'Bilinear': '', 'VNG': '_VNG', 'Edge aware': '_EA'}
 THUMB_SIZE = 320          # max side of the thumbnails used for the global alignment
 ROT_MIN_MATCH = 0.25      # rotation between videos: minimum correlation of the turned image
 ROT_MIN_GAIN = 0.10       # ... and, for upside down, minimum gain over the unturned image
+FOREIGN_REJECT = 0.8       # combine: a video losing more frames than this in the alignment is left out
+FLIP_FRAMES = 6           # surface: frames per video for the 0/180 degree test
+FLIP_MIN_MATCH = 0.05     # surface: phase correlation peak needed for a decision 0/180 degrees
+FLIP_MIN_RATIO = 3.0      # ... and this factor over the other orientation
 
 
 class _Track:
@@ -1050,7 +1054,8 @@ class Stacker:
 
         # camera turned between the videos (meridian flip, camera taken off and put back)?
         _G['rot'] = None
-        if isinstance(v, MultiVideo) and p.mode == 'planet' and len(v.parts) > 1:
+        self._foreign = set()           # videos that do not show the region of the first one
+        if isinstance(v, MultiVideo) and len(v.parts) > 1:
             try:
                 self._part_rotation(v)
             except Exception as ex:
@@ -1180,6 +1185,22 @@ class Stacker:
                        'of the neighbouring frames)') % (int(gust.sum()), gthr))
         self.log(_('Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected')
                  % (time.time() - t, float(np.hypot(dy, dx).max()), int((~ok).sum()), N))
+        if isinstance(v, MultiVideo) and len(v.parts) > 1:
+            # a video that does not fit the others (other region, other object) is left out
+            # completely (Peter: no mixed image): found by the cross correlation above, or here
+            # when the alignment rejects most of its frames
+            for k in range(len(v.parts)):
+                n0, n1 = int(v.starts[k]), int(v.starts[k + 1])
+                if n1 <= n0:
+                    continue
+                lost = int((~ok[n0:n1]).sum())
+                if k in self._foreign or lost > FOREIGN_REJECT * (n1 - n0):
+                    ok[n0:n1] = False
+                    self.log(_('Video %d (%s) left out: does not show the same region as the first '
+                               'video (%d of %d frames did not fit)')
+                             % (k + 1, os.path.basename(v.paths[k]), lost, n1 - n0))
+            if not ok.any():
+                raise RuntimeError(_('No usable frames left'))
         del _G['thumbs']
         self._check()
 
@@ -1473,6 +1494,12 @@ class Stacker:
                 acc = c if acc is None else acc + c
             return acc / len(idx)
 
+        def part_frames(k):
+            # single frames, not a mean: the Moon drifts within a video and a mean is smeared
+            n0, n1 = int(v.starts[k]), int(v.starts[k + 1])
+            idx = np.unique(np.linspace(n0, n1 - 1, min(n1 - n0, FLIP_FRAMES) + 2).astype(int)[1:-1])
+            return [_half_mono(_raw(int(i)), p.bayer) for i in idx]
+
         def rotate(m, th):
             h, w = m.shape
             c, s = math.cos(th), math.sin(th)
@@ -1495,9 +1522,8 @@ class Stacker:
         lo, hi = np.percentile(bl, (1., 99.5))
         lit = bl > lo + 0.25 * (hi - lo)                # everything clearly above the sky level
         border = np.concatenate([lit[0], lit[-1], lit[:, 0], lit[:, -1]])
-        if lit.mean() > 0.5 or border.mean() > 0.25:
-            self.log(_('Rotation between the videos: object fills the frame (no whole planet disk) '
-                       '-> not tested, videos not rotated'))
+        if p.mode != 'planet' or lit.mean() > 0.5 or border.mean() > 0.25:
+            self._part_flip(v, part_frames)
             return
         a0 = derotation.band_axis(m0, derotation.estimate(m0, planet, None).axis_deg)
         disk = cv2.erode(bright.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
@@ -1531,6 +1557,51 @@ class Stacker:
                     self.log(_('Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f, unturned %.3f, other side %.3f)')
                              % (k + 1, ak, a0, th, _(' (upside down)') if abs(th) > 90 else '',
                                 cb, c0, c180))
+            angles.append(th)
+        if any(angles):
+            rot = np.zeros(v.number, np.float32)
+            for k, th in enumerate(angles):
+                rot[int(v.starts[k]):int(v.starts[k + 1])] = math.radians(th)
+            _G['rot'] = rot
+            self.info['part_rotation'] = angles
+
+    def _part_flip(self, v, part_frames):
+        """Moon / Sun region or surface mode (no whole disk): is a video upside down against the
+        first one (meridian flip)? Cross correlation (phase correlation, any shift) of single
+        frames of each video with frames of the first one, unturned and turned by 180 degrees;
+        the best pair counts."""
+        def prep(m):
+            m = m.astype(np.float32)
+            m = m - cv2.GaussianBlur(m, (0, 0), 6.)
+            win = cv2.createHanningWindow((m.shape[1], m.shape[0]), cv2.CV_32F)
+            return (m - float(m.mean())) * win
+
+        f0 = [prep(m) for m in part_frames(0)]
+        angles = [0.]
+        for k in range(1, len(v.parts)):
+            r0 = r180 = -1.
+            for mk in part_frames(k):
+                a, b = prep(mk), prep(np.ascontiguousarray(mk[::-1, ::-1]))
+                for m0 in f0:
+                    r0 = max(r0, cv2.phaseCorrelate(m0, a)[1])
+                    r180 = max(r180, cv2.phaseCorrelate(m0, b)[1])
+            if r180 >= FLIP_MIN_MATCH and r180 >= FLIP_MIN_RATIO * r0:
+                th = 180.
+                self.log(_('Video %d: upside down against the first video (cross correlation %.3f, unturned %.3f) -> turned by 180°')
+                         % (k + 1, r180, r0))
+            else:
+                th = 0.
+                if r0 >= FLIP_MIN_MATCH and r0 >= FLIP_MIN_RATIO * r180:
+                    self.log(_('Video %d: same orientation as the first video (cross correlation %.3f, turned by 180° %.3f)')
+                             % (k + 1, r0, r180))
+                elif max(r0, r180) < FLIP_MIN_MATCH:
+                    self._foreign.add(k)
+                    self.log(_('WARNING: video %d does not match the first video (cross correlation %.3f, '
+                               'turned by 180° %.3f) - other region? Video left out')
+                             % (k + 1, r0, r180))
+                else:
+                    self.log(_('Video %d: orientation not clear (cross correlation %.3f, turned by 180° %.3f) -> not turned')
+                             % (k + 1, r0, r180))
             angles.append(th)
         if any(angles):
             rot = np.zeros(v.number, np.float32)

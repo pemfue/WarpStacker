@@ -338,8 +338,18 @@ DE = {
         'Video %d: keine sichere Drehung gefunden (Übereinstimmung %.3f, ungedreht %.3f) -> nicht gedreht',
     'Video %d: same orientation as the first video (match %.3f)':
         'Video %d: gleiche Lage wie das erste Video (Übereinstimmung %.3f)',
-    'Rotation between the videos: object fills the frame (no whole planet disk) -> not tested, videos not rotated':
-        'Drehung zwischen den Videos: Objekt füllt das Bild (keine ganze Planetenscheibe) -> nicht geprüft, Videos nicht gedreht',
+    'Video %d: upside down against the first video (cross correlation %.3f, unturned %.3f) -> turned by 180°':
+        'Video %d: steht auf dem Kopf gegenüber dem ersten Video (Kreuzkorrelation %.3f, ungedreht %.3f) -> um 180° gedreht',
+    'Video %d: same orientation as the first video (cross correlation %.3f, turned by 180° %.3f)':
+        'Video %d: gleiche Lage wie das erste Video (Kreuzkorrelation %.3f, um 180° gedreht %.3f)',
+    'WARNING: video %d does not match the first video (cross correlation %.3f, turned by 180° %.3f) - other region? Video left out':
+        'WARNUNG: Video %d passt nicht zum ersten Video (Kreuzkorrelation %.3f, um 180° gedreht %.3f) - andere Region? Video wird weggelassen',
+    'No usable frames left':
+        'Keine brauchbaren Bilder übrig',
+    'Video %d (%s) left out: does not show the same region as the first video (%d of %d frames did not fit)':
+        'Video %d (%s) weggelassen: zeigt nicht dieselbe Region wie das erste Video (%d von %d Bildern passten nicht)',
+    'Video %d: orientation not clear (cross correlation %.3f, turned by 180° %.3f) -> not turned':
+        'Video %d: Lage nicht eindeutig (Kreuzkorrelation %.3f, um 180° gedreht %.3f) -> nicht gedreht',
     'Videos (drag & drop works too):':
         'Videos (auch per Drag & Drop):',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
@@ -881,8 +891,18 @@ ES = {
         'Vídeo %d: no se encontró un giro fiable (coincidencia %.3f, sin girar %.3f) -> sin girar',
     'Video %d: same orientation as the first video (match %.3f)':
         'Vídeo %d: misma orientación que el primer vídeo (coincidencia %.3f)',
-    'Rotation between the videos: object fills the frame (no whole planet disk) -> not tested, videos not rotated':
-        'Giro entre los vídeos: el objeto llena la imagen (no hay disco planetario completo) -> no comprobado, vídeos sin girar',
+    'Video %d: upside down against the first video (cross correlation %.3f, unturned %.3f) -> turned by 180°':
+        'Vídeo %d: invertido respecto al primer vídeo (correlación cruzada %.3f, sin girar %.3f) -> girado 180°',
+    'Video %d: same orientation as the first video (cross correlation %.3f, turned by 180° %.3f)':
+        'Vídeo %d: misma orientación que el primer vídeo (correlación cruzada %.3f, girado 180° %.3f)',
+    'WARNING: video %d does not match the first video (cross correlation %.3f, turned by 180° %.3f) - other region? Video left out':
+        'AVISO: el vídeo %d no coincide con el primero (correlación cruzada %.3f, girado 180° %.3f) - ¿otra región? Se omite el vídeo',
+    'No usable frames left':
+        'No quedan imágenes utilizables',
+    'Video %d (%s) left out: does not show the same region as the first video (%d of %d frames did not fit)':
+        'Vídeo %d (%s) omitido: no muestra la misma región que el primer vídeo (%d de %d imágenes no encajaban)',
+    'Video %d: orientation not clear (cross correlation %.3f, turned by 180° %.3f) -> not turned':
+        'Vídeo %d: orientación no clara (correlación cruzada %.3f, girado 180° %.3f) -> sin girar',
     'Videos (drag & drop works too):':
         'Vídeos (también arrastrando y soltando):',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
