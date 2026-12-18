@@ -332,8 +332,14 @@ DE = {
         'Zwei Durchläufe (Referenz aus dem Warp-Stack), 16-bit-TIFF-Ausgabe',
     'Unsupported bit depth %d':
         'Nicht unterstützte Bittiefe %d',
-    'Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f against %.3f at +180°)':
-        'Video %d: Achse %.1f° (erstes Video %.1f°) -> Bild um %+.1f° gedreht%s (Übereinstimmung %.3f gegen %.3f bei +180°)',
+    'Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f, unturned %.3f, other side %.3f)':
+        'Video %d: Achse %.1f° (erstes Video %.1f°) -> Bild um %+.1f° gedreht%s (Übereinstimmung %.3f, ungedreht %.3f, andersherum %.3f)',
+    'Video %d: no reliable rotation found (match %.3f, unturned %.3f) -> not rotated':
+        'Video %d: keine sichere Drehung gefunden (Übereinstimmung %.3f, ungedreht %.3f) -> nicht gedreht',
+    'Video %d: same orientation as the first video (match %.3f)':
+        'Video %d: gleiche Lage wie das erste Video (Übereinstimmung %.3f)',
+    'Rotation between the videos: object fills the frame (no whole planet disk) -> not tested, videos not rotated':
+        'Drehung zwischen den Videos: Objekt füllt das Bild (keine ganze Planetenscheibe) -> nicht geprüft, Videos nicht gedreht',
     'Videos (drag & drop works too):':
         'Videos (auch per Drag & Drop):',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
@@ -869,8 +875,14 @@ ES = {
         'Dos pasadas (referencia del apilado warp), salida TIFF de 16 bits',
     'Unsupported bit depth %d':
         'Profundidad de bits no soportada: %d',
-    'Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f against %.3f at +180°)':
-        'Vídeo %d: eje %.1f° (primer vídeo %.1f°) -> imagen girada %+.1f°%s (coincidencia %.3f frente a %.3f a +180°)',
+    'Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f, unturned %.3f, other side %.3f)':
+        'Vídeo %d: eje %.1f° (primer vídeo %.1f°) -> imagen girada %+.1f°%s (coincidencia %.3f, sin girar %.3f, al revés %.3f)',
+    'Video %d: no reliable rotation found (match %.3f, unturned %.3f) -> not rotated':
+        'Vídeo %d: no se encontró un giro fiable (coincidencia %.3f, sin girar %.3f) -> sin girar',
+    'Video %d: same orientation as the first video (match %.3f)':
+        'Vídeo %d: misma orientación que el primer vídeo (coincidencia %.3f)',
+    'Rotation between the videos: object fills the frame (no whole planet disk) -> not tested, videos not rotated':
+        'Giro entre los vídeos: el objeto llena la imagen (no hay disco planetario completo) -> no comprobado, vídeos sin girar',
     'Videos (drag & drop works too):':
         'Vídeos (también arrastrando y soltando):',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':

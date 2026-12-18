@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.18.8
+- **Fix: wrong 180° turn when combining Moon videos** (Peter: three AVIs of the same lunar region,
+  WarpStacker turned the last one upside down). The rotation test between videos (planet mode)
+  looks at the belt direction and compares the unturned / turned / upside-down image. On a Moon
+  region there are no belts and no hemispheres; all matches were near zero (0.00-0.07) and the
+  largest noise value won. Now: (1) an object that fills the frame (no whole disk with sky
+  around it) is not tested and never turned; (2) a turn is only made when the turned image
+  matches clearly (>= 0.25) and better than the unturned one, upside down only with a clear gain
+  (>= 0.10). Jupiter tests unchanged: same orientation found (0.968), a video turned by 180°
+  still detected (0.969 against 0.673 unturned).
+- Manuals: one sentence on this.
+
 ## 0.18.7
 - **Frame ranking without the noise part** (Peter: thin clouds distort the quality rating). The
   sharpness (Laplacian energy / brightness², globally and per region) contained the frame noise,

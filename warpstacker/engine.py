@@ -37,6 +37,8 @@ BAYER_CODES = {k: getattr(cv2, 'COLOR_Bayer%s2BGR' % v) for k, v in CV_BAYER.ite
 DEBAYER_SUFFIX = {'Bilinear': '', 'VNG': '_VNG', 'Edge aware': '_EA'}
 
 THUMB_SIZE = 320          # max side of the thumbnails used for the global alignment
+ROT_MIN_MATCH = 0.25      # rotation between videos: minimum correlation of the turned image
+ROT_MIN_GAIN = 0.10       # ... and, for upside down, minimum gain over the unturned image
 
 
 class _Track:
@@ -1484,10 +1486,21 @@ class Stacker:
 
         planet = p.derotate if p.derotate in derotation.PLANETS else 'Jupiter'
         m0 = part_mean(0)
-        a0 = derotation.band_axis(m0, derotation.estimate(m0, planet, None).axis_deg)
         b0 = cv2.GaussianBlur(m0, (0, 0), 2.)
         b0 = b0 - float(np.median(b0))
-        disk = cv2.erode((b0 > 0.3 * float(b0.max())).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+        bright = b0 > 0.3 * float(b0.max())
+        # the test needs a whole disk with a dark sky around it; a Moon or Sun region that fills
+        # the frame has no belts and no hemispheres -> a 180 degree "match" would be noise
+        bl = b0 + float(np.median(m0))
+        lo, hi = np.percentile(bl, (1., 99.5))
+        lit = bl > lo + 0.25 * (hi - lo)                # everything clearly above the sky level
+        border = np.concatenate([lit[0], lit[-1], lit[:, 0], lit[:, -1]])
+        if lit.mean() > 0.5 or border.mean() > 0.25:
+            self.log(_('Rotation between the videos: object fills the frame (no whole planet disk) '
+                       '-> not tested, videos not rotated'))
+            return
+        a0 = derotation.band_axis(m0, derotation.estimate(m0, planet, None).axis_deg)
+        disk = cv2.erode(bright.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
         h0 = hp(m0)
         angles = [0.]
         for k in range(1, len(v.parts)):
@@ -1495,17 +1508,30 @@ class Stacker:
             ak = derotation.band_axis(mk, derotation.estimate(mk, planet, None).axis_deg)
             d = (ak - a0 + 90.) % 180. - 90.
             cand = {}
-            for th in (d, d + 180.):
+            for th in (0., d, d + 180.):
                 r = rotate(mk, math.radians(th))
                 cand[th] = float(np.corrcoef(hp(r)[disk], h0[disk])[0, 1])
             th = max(cand, key=cand.get)
+            c0, cb = cand[0.], cand[th]
+            c180 = cand[d + 180.] if th != d + 180. else cand[d]
             th = (th + 180.) % 360. - 180.
             if abs(th) < 0.3:
                 th = 0.
+            # turn only if the turned image matches clearly; upside down only if it also matches
+            # clearly better than the unturned image. Otherwise the videos are taken as they are.
+            if th != 0. and (cb < ROT_MIN_MATCH or cb <= c0
+                             or (abs(th) > 90. and cb - c0 < ROT_MIN_GAIN)):
+                self.log(_('Video %d: no reliable rotation found (match %.3f, unturned %.3f) -> not rotated')
+                         % (k + 1, cb, c0))
+                th = 0.
+            else:
+                if th == 0.:
+                    self.log(_('Video %d: same orientation as the first video (match %.3f)') % (k + 1, c0))
+                else:
+                    self.log(_('Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f, unturned %.3f, other side %.3f)')
+                             % (k + 1, ak, a0, th, _(' (upside down)') if abs(th) > 90 else '',
+                                cb, c0, c180))
             angles.append(th)
-            self.log(_('Video %d: axis %.1f° (first video %.1f°) -> image rotated by %+.1f°%s (match %.3f against %.3f at +180°)')
-                     % (k + 1, ak, a0, th, _(' (upside down)') if abs(th) > 90 else '',
-                        max(cand.values()), min(cand.values())))
         if any(angles):
             rot = np.zeros(v.number, np.float32)
             for k, th in enumerate(angles):
