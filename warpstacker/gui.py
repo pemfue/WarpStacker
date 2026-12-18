@@ -18,7 +18,7 @@ except ImportError:
 
 from . import __version__
 from .calibration import CalibrationError
-from .engine import Params, Stacker, Cancelled, save_tiff16
+from .engine import Params, Stacker, Cancelled, VideoMismatch, save_tiff16
 from .cli import output_name
 from .video import open_video
 from .rectime import recording_start
@@ -438,7 +438,7 @@ class Worker(QtCore.QObject):
             except Cancelled:
                 self.log.emit(_('Cancelled.'))
                 break
-            except CalibrationError as ex:
+            except (CalibrationError, VideoMismatch) as ex:
                 self.log.emit(_('ERROR: %s\n%s') % (ex, ''))
             except Exception as ex:
                 self.log.emit(_('ERROR: %s\n%s') % (ex, traceback.format_exc()))

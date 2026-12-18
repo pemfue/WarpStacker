@@ -6,7 +6,7 @@ import os
 import sys
 
 from .calibration import CalibrationError
-from .engine import Params, Stacker, save_tiff16
+from .engine import Params, Stacker, VideoMismatch, save_tiff16
 from .i18n import _
 
 
@@ -113,7 +113,7 @@ def main(argv=None):
         s = Stacker(v, p, progress=prog, log=print)
         try:
             img = s.run()
-        except CalibrationError as ex:
+        except (CalibrationError, VideoMismatch) as ex:
             sys.exit(_('ERROR: %s\n%s') % (ex, ''))
         out = output_name(v, p, o.outdir)
         save_tiff16(out, img, s.video.bit_depth)

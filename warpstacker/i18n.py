@@ -338,18 +338,16 @@ DE = {
         'Video %d: keine sichere Drehung gefunden (Übereinstimmung %.3f, ungedreht %.3f) -> nicht gedreht',
     'Video %d: same orientation as the first video (match %.3f)':
         'Video %d: gleiche Lage wie das erste Video (Übereinstimmung %.3f)',
-    'Video %d: upside down against the first video (cross correlation %.3f, unturned %.3f) -> turned by 180°':
-        'Video %d: steht auf dem Kopf gegenüber dem ersten Video (Kreuzkorrelation %.3f, ungedreht %.3f) -> um 180° gedreht',
-    'Video %d: same orientation as the first video (cross correlation %.3f, turned by 180° %.3f)':
-        'Video %d: gleiche Lage wie das erste Video (Kreuzkorrelation %.3f, um 180° gedreht %.3f)',
-    'WARNING: video %d does not match the first video (cross correlation %.3f, turned by 180° %.3f) - other region? Video left out':
-        'WARNUNG: Video %d passt nicht zum ersten Video (Kreuzkorrelation %.3f, um 180° gedreht %.3f) - andere Region? Video wird weggelassen',
-    'No usable frames left':
-        'Keine brauchbaren Bilder übrig',
-    'Video %d (%s) left out: does not show the same region as the first video (%d of %d frames did not fit)':
-        'Video %d (%s) weggelassen: zeigt nicht dieselbe Region wie das erste Video (%d von %d Bildern passten nicht)',
-    'Video %d: orientation not clear (cross correlation %.3f, turned by 180° %.3f) -> not turned':
-        'Video %d: Lage nicht eindeutig (Kreuzkorrelation %.3f, um 180° gedreht %.3f) -> nicht gedreht',
+    'Video %d: turned by %+.1f° against the first video%s (cross correlation %.3f, unturned %.3f) -> turned back':
+        'Video %d: um %+.1f° gegenüber dem ersten Video verdreht%s (Kreuzkorrelation %.3f, ungedreht %.3f) -> zurückgedreht',
+    'Video %d: same orientation as the first video (cross correlation %.3f)':
+        'Video %d: gleiche Lage wie das erste Video (Kreuzkorrelation %.3f)',
+    'Video %d (%s) does not show the same region as the first video (%s): best cross correlation %.3f at any rotation (same region: about 0.6-1.0, limit 0.45). Stacking stopped - please combine only videos of the same region.':
+        'Video %d (%s) zeigt nicht dieselbe Region wie das erste Video (%s): beste Kreuzkorrelation %.3f bei jeder Drehung (gleiche Region: etwa 0.6-1.0, Grenze 0.45). Stacken abgebrochen - bitte nur Videos derselben Region kombinieren.',
+    'Note: video %d (%s): %d of %d frames rejected (too little overlap with the reference or wind gusts)':
+        'Hinweis: Video %d (%s): %d von %d Bildern verworfen (zu wenig Überlappung mit der Referenz oder Windstöße)',
+    'Video %d: orientation not clear (cross correlation %.3f, best %.3f at %+.1f°) -> not turned':
+        'Video %d: Lage nicht eindeutig (Kreuzkorrelation %.3f, beste %.3f bei %+.1f°) -> nicht gedreht',
     'Videos (drag & drop works too):':
         'Videos (auch per Drag & Drop):',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':
@@ -891,18 +889,16 @@ ES = {
         'Vídeo %d: no se encontró un giro fiable (coincidencia %.3f, sin girar %.3f) -> sin girar',
     'Video %d: same orientation as the first video (match %.3f)':
         'Vídeo %d: misma orientación que el primer vídeo (coincidencia %.3f)',
-    'Video %d: upside down against the first video (cross correlation %.3f, unturned %.3f) -> turned by 180°':
-        'Vídeo %d: invertido respecto al primer vídeo (correlación cruzada %.3f, sin girar %.3f) -> girado 180°',
-    'Video %d: same orientation as the first video (cross correlation %.3f, turned by 180° %.3f)':
-        'Vídeo %d: misma orientación que el primer vídeo (correlación cruzada %.3f, girado 180° %.3f)',
-    'WARNING: video %d does not match the first video (cross correlation %.3f, turned by 180° %.3f) - other region? Video left out':
-        'AVISO: el vídeo %d no coincide con el primero (correlación cruzada %.3f, girado 180° %.3f) - ¿otra región? Se omite el vídeo',
-    'No usable frames left':
-        'No quedan imágenes utilizables',
-    'Video %d (%s) left out: does not show the same region as the first video (%d of %d frames did not fit)':
-        'Vídeo %d (%s) omitido: no muestra la misma región que el primer vídeo (%d de %d imágenes no encajaban)',
-    'Video %d: orientation not clear (cross correlation %.3f, turned by 180° %.3f) -> not turned':
-        'Vídeo %d: orientación no clara (correlación cruzada %.3f, girado 180° %.3f) -> sin girar',
+    'Video %d: turned by %+.1f° against the first video%s (cross correlation %.3f, unturned %.3f) -> turned back':
+        'Vídeo %d: girado %+.1f° respecto al primer vídeo%s (correlación cruzada %.3f, sin girar %.3f) -> girado de vuelta',
+    'Video %d: same orientation as the first video (cross correlation %.3f)':
+        'Vídeo %d: misma orientación que el primer vídeo (correlación cruzada %.3f)',
+    'Video %d (%s) does not show the same region as the first video (%s): best cross correlation %.3f at any rotation (same region: about 0.6-1.0, limit 0.45). Stacking stopped - please combine only videos of the same region.':
+        'El vídeo %d (%s) no muestra la misma región que el primero (%s): mejor correlación cruzada %.3f con cualquier giro (misma región: aprox. 0.6-1.0, límite 0.45). Apilado cancelado - combine solo vídeos de la misma región.',
+    'Note: video %d (%s): %d of %d frames rejected (too little overlap with the reference or wind gusts)':
+        'Nota: vídeo %d (%s): %d de %d imágenes descartadas (poco solapamiento con la referencia o ráfagas de viento)',
+    'Video %d: orientation not clear (cross correlation %.3f, best %.3f at %+.1f°) -> not turned':
+        'Vídeo %d: orientación no clara (correlación cruzada %.3f, mejor %.3f a %+.1f°) -> sin girar',
     'Videos (drag & drop works too):':
         'Vídeos (también arrastrando y soltando):',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame':

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.18.10
+- **Moon / Sun regions: turned videos are found at any angle, different regions stop stacking**
+  (Peter: "abbrechen"; "if an image is only rotated, it can be turned"). 0.18.9 used a weak
+  measure: on Peter's two Moon videos of 2026-12-16 (204315 + 205232, same region, jumps up to
+  395 px) it gave 0.024 and wrongly left one out. New measure, as in the global alignment:
+  high-pass thumbnails, shift by whitened phase correlation, normalised cross correlation on the
+  overlap (>= 20 %), best of 4 x 4 frame pairs, with the video turned by every angle (4° steps
+  at 160 px, then 0.5° at 320 px). Tests: same region 0.97; shifted 140/260 px with worse seeing
+  0.88; turned by 180° / 37° / 100°: found exactly (0.97 / 0.80 / 0.61 against 0.09-0.16
+  unturned), stack with the 37° video matches the single-video stack (0.96); other region best
+  0.30 at any angle. Below 0.45 stacking stops with a clear message (GUI and CLI). A turn needs
+  >= 0.45 and more than unturned (+0.05, beyond 90° +0.2); turns below 1° are left to the warp.
+- No leaving out after the global alignment anymore (it also hit same-region videos with little
+  overlap); instead a note when a video loses more than half of its frames there.
+- Planet disks unchanged (belt direction test of 0.18.8).
+
 ## 0.18.9
 - **Moon / Sun regions: upside-down videos are detected by cross correlation** (Peter's idea).
   0.18.8 never turned a video that fills the frame. Now, in surface mode and for frame-filling

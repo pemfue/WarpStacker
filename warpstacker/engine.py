@@ -39,10 +39,11 @@ DEBAYER_SUFFIX = {'Bilinear': '', 'VNG': '_VNG', 'Edge aware': '_EA'}
 THUMB_SIZE = 320          # max side of the thumbnails used for the global alignment
 ROT_MIN_MATCH = 0.25      # rotation between videos: minimum correlation of the turned image
 ROT_MIN_GAIN = 0.10       # ... and, for upside down, minimum gain over the unturned image
-FOREIGN_REJECT = 0.8       # combine: a video losing more frames than this in the alignment is left out
-FLIP_FRAMES = 6           # surface: frames per video for the 0/180 degree test
-FLIP_MIN_MATCH = 0.05     # surface: phase correlation peak needed for a decision 0/180 degrees
-FLIP_MIN_RATIO = 3.0      # ... and this factor over the other orientation
+FOREIGN_MAX_MATCH = 0.45  # combine: best cross correlation below this = other region -> stop
+FLIP_FRAMES = 4           # surface: frames per video for the rotation test
+FLIP_MIN_MATCH = 0.45     # surface: cross correlation (NCC, high-pass thumbnails) for a decision 0/180 deg
+FLIP_MIN_GAIN = 0.2       # ... and, for more than 90 degrees, this margin over the unturned video
+ROT_MIN_ANGLE = 1.0       # surface: smaller turns are left to the warp
 
 
 class _Track:
@@ -75,6 +76,10 @@ def _glow_model(img, cx, cy, r_in, arc=16.):
         sw = np.lib.stride_tricks.sliding_window_view(pad, wv, axis=0)
         bgp[:, cols] = np.median(sw, axis=-1)
     return cv2.warpPolar(bgp, (w, h), (cx, cy), rmax, flags + cv2.WARP_INVERSE_MAP)
+
+
+class VideoMismatch(Exception):
+    """Combined videos do not show the same region (stacking is stopped)."""
 
 
 class Cancelled(Exception):
@@ -1054,10 +1059,11 @@ class Stacker:
 
         # camera turned between the videos (meridian flip, camera taken off and put back)?
         _G['rot'] = None
-        self._foreign = set()           # videos that do not show the region of the first one
         if isinstance(v, MultiVideo) and len(v.parts) > 1:
             try:
                 self._part_rotation(v)
+            except VideoMismatch:
+                raise
             except Exception as ex:
                 self.log(_('Rotation between the videos: cannot be determined (%s)') % ex)
                 _G['rot'] = None
@@ -1186,21 +1192,13 @@ class Stacker:
         self.log(_('Global alignment: %.1f s, jumps up to %.0f px, %d of %d frames rejected')
                  % (time.time() - t, float(np.hypot(dy, dx).max()), int((~ok).sum()), N))
         if isinstance(v, MultiVideo) and len(v.parts) > 1:
-            # a video that does not fit the others (other region, other object) is left out
-            # completely (Peter: no mixed image): found by the cross correlation above, or here
-            # when the alignment rejects most of its frames
             for k in range(len(v.parts)):
                 n0, n1 = int(v.starts[k]), int(v.starts[k + 1])
-                if n1 <= n0:
-                    continue
                 lost = int((~ok[n0:n1]).sum())
-                if k in self._foreign or lost > FOREIGN_REJECT * (n1 - n0):
-                    ok[n0:n1] = False
-                    self.log(_('Video %d (%s) left out: does not show the same region as the first '
-                               'video (%d of %d frames did not fit)')
+                if n1 > n0 and lost > 0.5 * (n1 - n0):
+                    self.log(_('Note: video %d (%s): %d of %d frames rejected (too little overlap '
+                               'with the reference or wind gusts)')
                              % (k + 1, os.path.basename(v.paths[k]), lost, n1 - n0))
-            if not ok.any():
-                raise RuntimeError(_('No usable frames left'))
         del _G['thumbs']
         self._check()
 
@@ -1566,42 +1564,72 @@ class Stacker:
             self.info['part_rotation'] = angles
 
     def _part_flip(self, v, part_frames):
-        """Moon / Sun region or surface mode (no whole disk): is a video upside down against the
-        first one (meridian flip)? Cross correlation (phase correlation, any shift) of single
-        frames of each video with frames of the first one, unturned and turned by 180 degrees;
-        the best pair counts."""
-        def prep(m):
+        """Moon / Sun region or surface mode (no whole disk): was the camera turned between the
+        videos (meridian flip, camera taken off)? As in the global alignment: high-pass
+        thumbnails, shift by whitened phase correlation, then normalised cross correlation on
+        the overlap; for single frames of each video against frames of the first one, with the
+        video turned by every angle (coarse 4 degree steps at 160 px, then 0.5 degree at 320 px);
+        the best pair counts. No match at any angle -> other region -> stop."""
+        def thumb(m, size, th=0.):
             m = m.astype(np.float32)
-            m = m - cv2.GaussianBlur(m, (0, 0), 6.)
-            win = cv2.createHanningWindow((m.shape[1], m.shape[0]), cv2.CV_32F)
-            return (m - float(m.mean())) * win
+            if th:
+                h, w = m.shape
+                M = cv2.getRotationMatrix2D(((w - 1) / 2., (h - 1) / 2.), float(th), 1.)
+                m = cv2.warpAffine(m, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT101)
+            s = size / float(max(m.shape))
+            t = cv2.resize(m, (max(int(m.shape[1] * s), 16), max(int(m.shape[0] * s), 16)),
+                           interpolation=cv2.INTER_AREA)
+            t = cv2.GaussianBlur(t, (0, 0), 1.0)
+            return t - cv2.GaussianBlur(t, (0, 0), 8. * size / 320.)
 
-        f0 = [prep(m) for m in part_frames(0)]
+        f0 = part_frames(0)
+        refs = {}
+        for size in (160, THUMB_SIZE):
+            refs[size] = []
+            for m in f0:
+                t = thumb(m, size)
+                win = _tukey(t.shape)
+                refs[size].append((t, win, np.conj(np.fft.rfft2((t - t.mean()) * win))))
+
+        def ncc(imgs, size, th):
+            best = -1.
+            for m in imgs:
+                t = thumb(m, size, th)
+                for ref, win, ref_f in refs[size]:
+                    dy, dx = _shift_estimate(ref_f, t, win)
+                    c, ov = _overlap_ncc(ref, t, dy, dx)
+                    if ov >= 0.2:
+                        best = max(best, c)
+            return best
+
         angles = [0.]
         for k in range(1, len(v.parts)):
-            r0 = r180 = -1.
-            for mk in part_frames(k):
-                a, b = prep(mk), prep(np.ascontiguousarray(mk[::-1, ::-1]))
-                for m0 in f0:
-                    r0 = max(r0, cv2.phaseCorrelate(m0, a)[1])
-                    r180 = max(r180, cv2.phaseCorrelate(m0, b)[1])
-            if r180 >= FLIP_MIN_MATCH and r180 >= FLIP_MIN_RATIO * r0:
-                th = 180.
-                self.log(_('Video %d: upside down against the first video (cross correlation %.3f, unturned %.3f) -> turned by 180°')
-                         % (k + 1, r180, r0))
+            fk = part_frames(k)
+            coarse = max(np.arange(-180., 180., 4.), key=lambda a: ncc(fk, 160, a))
+            fine = np.arange(coarse - 4., coarse + 4.01, 0.5)
+            sc = [ncc(fk, THUMB_SIZE, a) for a in fine]
+            th = float(fine[int(np.argmax(sc))])
+            th = (th + 180.) % 360. - 180.
+            rb = max(sc)
+            r0 = ncc(fk, THUMB_SIZE, 0.)
+            if rb < FOREIGN_MAX_MATCH:
+                raise VideoMismatch(
+                    _('Video %d (%s) does not show the same region as the first video (%s): '
+                      'best cross correlation %.3f at any rotation (same region: about 0.6-1.0, limit 0.45). '
+                      'Stacking stopped - please combine only videos of the same region.')
+                    % (k + 1, os.path.basename(v.paths[k]), os.path.basename(v.paths[0]), rb))
+            gain = FLIP_MIN_GAIN if abs(th) > 90. else 0.05
+            if abs(th) >= ROT_MIN_ANGLE and rb >= FLIP_MIN_MATCH and rb - r0 >= gain:
+                self.log(_('Video %d: turned by %+.1f° against the first video%s (cross correlation %.3f, unturned %.3f) -> turned back')
+                         % (k + 1, th, _(' (upside down)') if abs(th) > 90 else '', rb, r0))
             else:
-                th = 0.
-                if r0 >= FLIP_MIN_MATCH and r0 >= FLIP_MIN_RATIO * r180:
-                    self.log(_('Video %d: same orientation as the first video (cross correlation %.3f, turned by 180° %.3f)')
-                             % (k + 1, r0, r180))
-                elif max(r0, r180) < FLIP_MIN_MATCH:
-                    self._foreign.add(k)
-                    self.log(_('WARNING: video %d does not match the first video (cross correlation %.3f, '
-                               'turned by 180° %.3f) - other region? Video left out')
-                             % (k + 1, r0, r180))
+                if r0 >= FLIP_MIN_MATCH:
+                    self.log(_('Video %d: same orientation as the first video (cross correlation %.3f)')
+                             % (k + 1, r0))
                 else:
-                    self.log(_('Video %d: orientation not clear (cross correlation %.3f, turned by 180° %.3f) -> not turned')
-                             % (k + 1, r0, r180))
+                    self.log(_('Video %d: orientation not clear (cross correlation %.3f, best %.3f at %+.1f°) -> not turned')
+                             % (k + 1, r0, rb, th))
+                th = 0.
             angles.append(th)
         if any(angles):
             rot = np.zeros(v.number, np.float32)
