@@ -5,14 +5,14 @@
 #   packaging/platforms.txt      which platforms are built
 #   packaging/python-version     Python version used for building
 # Start: tab "Actions" > "Build programs" > "Run workflow"   -> files under "Artifacts"
-#        or create a Release with a tag like v0.12.0         -> files attached to the Release
+#        or create a Release with a tag like v0.12.0 (or V0.12.0) -> files attached to the Release
 # Linux is built on Ubuntu 22.04, so the program also runs on Debian 12 / Ubuntu 22.04 and newer.
 name: Build programs
 
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags: ['v*', 'V*']
 
 permissions:
   contents: write
@@ -41,7 +41,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Attach to the Release
-        if: startsWith(github.ref, 'refs/tags/v') && hashFiles('release/*') != ''
+        if: (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')) && hashFiles('release/*') != ''
         uses: softprops/action-gh-release@v2
         with:
           files: release/*
