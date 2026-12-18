@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.6
+- Option "Remove column stripes" removed again (Peter: only confuses). Its cause, the ringing of
+  the dispersion shift, is fixed in 0.18.5; the stripes no longer appear (Peter's 204916 run
+  confirmed). CLI `--stripes` / `--edge-stripes` removed.
+
 ## 0.18.5
 - **Fix: column / row stripes came from the dispersion correction.** The sub-pixel Fourier shift
   of red and blue padded the image only 32 px by mirroring; at the wrap-around the FFT saw a jump

@@ -496,15 +496,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
         self.overlap_all = QtWidgets.QCheckBox(_('Only common overlap (like PSS)'))
         self.overlap_all.setToolTip(_('Keeps only the part of the image that ALL frames cover (no thin edges\n'
-                                      'from few frames, no edge stripes). With strong drift much of the field\n'
-                                      'is lost. Replaces "Crop edges below". Planet mode never cuts the planet.'))
+                                      'from few frames). With strong drift much of the field is lost.\n'
+                                      'Replaces "Crop edges below". Planet mode never cuts the planet.'))
         self.overlap_all.toggled.connect(lambda on: self.coverage.setEnabled(not on))
-        self.stripes = QtWidgets.QCheckBox(_('Remove column stripes'))
-        self.stripes.setToolTip(_('Removes fine stripes that alternate from column to column (row to '
-                                  'row).\nThey come from the colour interpolation and the sensor offset; '
-                                  'they remain at the image edges\n(few frames, e.g. drift) and in dark '
-                                  'parts (night side, shadows).\nA tight black point plus sharpening '
-                                  'makes them clearly visible.'))
         self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
         self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes'))
         self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes: planet mode on '
@@ -599,7 +593,6 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(self.combine)
         form.addRow(self.two_pass)
         form.addRow(self.overlap_all)
-        form.addRow(self.stripes)
         form.addRow(_('Minimum overlap'), self.overlap)
         form.addRow(_('Crop edges below'), self.coverage)
         form.addRow(_('Dark / bias'), cal_rows[0])
@@ -729,7 +722,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.defects.setChecked(s.value('defects', 'true') in (True, 'true'))
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
-        self.stripes.setChecked(s.value('edge_stripes', 'false') in (True, 'true'))
         self.overlap_all.setChecked(s.value('common_overlap', 'false') in (True, 'true'))
         self.coverage.setEnabled(not self.overlap_all.isChecked())
         self.moons.setChecked(s.value('moons', 'true') in (True, 'true'))
@@ -759,7 +751,6 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('defects', self.defects.isChecked())
         s.setValue('combine', self.combine.isChecked())
         s.setValue('adc', self.adc.isChecked())
-        s.setValue('edge_stripes', self.stripes.isChecked())
         s.setValue('common_overlap', self.overlap_all.isChecked())
         s.setValue('moons', self.moons.isChecked())
         s.setValue('impacts', self.impacts.isChecked())
@@ -787,7 +778,6 @@ class MainWindow(QtWidgets.QMainWindow):
                       min_coverage=self.coverage.value() / 100.,
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
-                      edge_stripes=self.stripes.isChecked(),
                       common_overlap=self.overlap_all.isChecked(),
                       track_moons=self.moons.isChecked(),
                       impact_check=self.impacts.isChecked(),

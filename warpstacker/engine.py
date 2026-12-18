@@ -99,7 +99,6 @@ class Params:
         self.two_pass = False            # 2nd pass: reference = warp corrected stack of pass 1
         self.dispersion = True           # correct atmospheric dispersion (R/B against G)
         self.common_overlap = False      # crop to the area covered by ALL frames (like PSS)
-        self.edge_stripes = False        # remove 2-px column / row stripes (edges, dark parts)
         self.track_moons = True          # planet mode: follow moons moving through the field
         self.derotate = 'off'            # 'off', 'Jupiter', 'Saturn', 'Mars' (planet mode)
         self.derot_axis = None           # polar axis angle in degrees (None = automatic)
@@ -1384,9 +1383,6 @@ class Stacker:
                 cov * float(np.percentile(self.count, 90)):
             self.log(_('Note: parts of the planet are only contained in some of the frames (planet near the frame edge in some videos) - more noise there.'))
         img = img[y0:y1, x0:x1]
-        if getattr(p, 'edge_stripes', False):
-            img, amp = remove_edge_stripes(img)
-            self.log(_('Column stripes removed (largest amplitude %.2f grey values)') % amp)
         if p.dispersion and img.ndim == 3:
             from . import dispersion
             box = None
@@ -2204,50 +2200,6 @@ class Stacker:
             r = [min(r[0], int(keep[0])), max(r[1], int(keep[1])),
                  min(r[2], int(keep[2])), max(r[3], int(keep[3]))]
         return tuple(r)
-
-
-def remove_edge_stripes(img, win=15, block=64):
-    """Removes a stripe pattern that alternates from column to column (or from row to row).
-    It comes from the Bayer interpolation and from a slightly different offset of even and odd
-    sensor columns: in bright parts of the image it averages out because the frames lie at many
-    different positions, but it stays where only few frames contribute (image edges, drift) and
-    is relatively strong in dark parts (night side, shadows: only the offset is left there).
-    Weak, below the noise, but a tight black point plus sharpening clips every 2nd column to
-    black (0.18.0 / 0.18.2). Per colour channel the signed 2-px alternation (pixel minus mean of
-    its two neighbours) is estimated as median over blocks of about `block` rows (columns),
-    smoothed over `win` px along the row, interpolated between the blocks and subtracted.
-    Real detail with a 2 px period does not exist in a seeing-limited stack.
-    Returns (image, largest amplitude)."""
-    out = img.astype(np.float32, copy=True)
-    chans = [out] if out.ndim == 2 else [out[..., c] for c in range(out.shape[2])]
-    amp = 0.
-    for ch in chans:
-        for axis in (1, 0):            # 1: column pattern, 0: row pattern
-            a = ch if axis == 1 else ch.T
-            h, n = a.shape
-            if n < 2 * win or h < 8:
-                continue
-            s = np.where(np.arange(n) % 2 == 0, 1., -1.).astype(np.float32)
-            nb = np.empty_like(a)
-            nb[:, 1:-1] = (a[:, :-2] + a[:, 2:]) / 2
-            nb[:, 0], nb[:, -1] = a[:, 1], a[:, -2]
-            d = s[None, :] * (a - nb) / 2              # signed alternating part
-            nbk = max(1, int(round(h / float(block))))
-            edges = np.linspace(0, h, nbk + 1).astype(int)
-            M = np.stack([np.median(d[edges[k]:edges[k + 1]], axis=0) for k in range(nbk)])
-            M = cv2.blur(M.astype(np.float32), (win, 1), borderType=cv2.BORDER_REFLECT)
-            if nbk == 1:
-                A = np.repeat(M, h, axis=0)
-            else:                                      # linear between the block centres
-                centres = (edges[:-1] + edges[1:]) / 2.
-                yi = np.arange(h)
-                k = np.clip(np.searchsorted(centres, yi) - 1, 0, nbk - 2)
-                t = np.clip((yi - centres[k]) / (centres[k + 1] - centres[k]), 0., 1.)
-                t = t.astype(np.float32)[:, None]
-                A = M[k] * (1. - t) + M[k + 1] * t
-            a -= s[None, :] * A
-            amp = max(amp, float(np.abs(M).max()))
-    return out, amp
 
 
 def save_tiff16(path, img, bit_depth=8):
