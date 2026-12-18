@@ -85,6 +85,8 @@ class Params:
         self.tile = 0                    # region size (full res px) for local selection,
                                          # 0 = automatic (64 px)
         self.normalize = True            # brightness normalisation
+        self.noise_free_rank = True      # rank by sharpness minus its noise part (0.18.7)
+        self.light_weight = True         # weight frames by their light (thin clouds) (0.18.7)
         self.ref_frames = 0              # 0 = automatic
         self.min_overlap = 0.6           # minimum overlap with the reference (fraction)
         self.min_coverage = 0.7          # crop: keep pixels covered by this fraction of frames
@@ -385,6 +387,14 @@ def _analyse(i):
         sp = cv2.copyMakeBorder(s, 0, gh * t2 - h, 0, gw * t2 - w, cv2.BORDER_REFLECT)
         eb = cv2.resize(ep, (gw, gh), interpolation=cv2.INTER_AREA)
         sb = cv2.resize(sp, (gw, gh), interpolation=cv2.INTER_AREA)
+        if p.noise_free_rank:
+            # remove the noise part (0.18.7): noise counts as sharpness, so darker (noisier)
+            # frames, e.g. behind thin clouds, were preferred. A tiny fraction of the raw value
+            # is kept so that noise-only tiles (sky) still have a defined order (no ties).
+            l0 = cv2.Laplacian(m, cv2.CV_32F)
+            lp = cv2.copyMakeBorder(l0 * l0, 0, gh * t2 - h, 0, gw * t2 - w, cv2.BORDER_REFLECT)
+            nb = NOISE_RATIO * cv2.resize(lp, (gw, gh), interpolation=cv2.INTER_AREA)
+            eb = np.maximum(eb - nb, 1e-3 * eb)
         qmap = (eb / (sb * sb + 1e-2 * float(s.max()) ** 2 + 1e-6)).astype(np.float32)
     else:
         qmap = np.zeros((1, 1), np.float32)
@@ -794,12 +804,15 @@ def _stack_worker(slot, indices, counter, cancel):
             cv2.bitwise_and(valid, cv2.inRange(mapy, 1., fh_ - 2.001), dst=valid)
             if gain != 1.:
                 warped *= gain
+            lw = float(_G['lightw'][i]) if _G.get('lightw') is not None else 1.
             if wgrid is None and vis is None:
+                if lw != 1.:
+                    warped *= lw
                 cv2.accumulate(warped, acc, mask=valid)
-                cv2.add(wacc, 1., dst=wacc, mask=valid)
+                cv2.add(wacc, lw, dst=wacc, mask=valid)
             elif wgrid is None:
                 # derotation: visibility weight (hidden / grazing parts of the planet excluded)
-                wl = np.ascontiguousarray(vis * (valid > 0))
+                wl = np.ascontiguousarray(vis * (valid > 0) * lw)
                 if cnt is not None:
                     cnt += valid > 0
                 if warped.ndim == 3:
@@ -820,6 +833,8 @@ def _stack_worker(slot, indices, counter, cancel):
                 wl[valid == 0] = 0
                 if vis is not None:
                     wl *= vis
+                if lw != 1.:
+                    wl *= lw
                 cnt += valid > 0
                 if warped.ndim == 3:
                     cv2.accumulateProduct(warped, cv2.merge([wl, wl, wl]), acc)
@@ -1052,6 +1067,13 @@ class Stacker:
         touch = np.array([r[5] for r in res])
         qnoise = np.array([r[6] for r in res])
         del res
+        if p.noise_free_rank:
+            # rank by the sharpness without its noise part (0.18.7): the noise of a frame counts
+            # as fine detail in the Laplacian energy; a frame dimmed by thin clouds is noisier
+            # relative to its brightness and was therefore rated better. Shift and distortion
+            # (geometric seeing) leave the value unchanged, real blur lowers it.
+            q = np.where(q > 0, np.maximum(q - qnoise, 1e-3 * q), 0.)
+            qnoise = np.zeros_like(q)
         self.log(_('Analysis: %.1f s') % (time.time() - t))
         # planet mode: frames in which the planet is cut off by the frame edge are rejected
         # (the cut edge counts as very sharp, such a frame could even become the reference of
@@ -1123,8 +1145,8 @@ class Stacker:
             dx = np.array([r[2] for r in al]) * tsc_x
             ncc = np.array([r[3] for r in al])
             ov = np.array([r[4] for r in al])
-            gains = np.array([r[5] for r in al]) if p.normalize else np.ones(N)
-            gains = np.clip(gains, 0.3, 3.)
+            gmeas = np.clip(np.array([r[5] for r in al]), 0.3, 3.)
+            gains = gmeas if p.normalize else np.ones(N)
             med = np.median(ncc)
             mad = np.median(np.abs(ncc - med)) + 1e-3
             ok = (ov >= p.min_overlap) & (ncc >= min(med - 6 * mad, 0.9 * med)) & (q > 0)
@@ -1256,6 +1278,19 @@ class Stacker:
                        '80 %% of the top sharpness, noise removed); set: %.0f %%')
                      % (rec, p.select_percent))
             self.info['recommended_percent'] = rec
+        # brightness variation (thin clouds, haze) and optional weighting by the light (0.18.7):
+        # a frame with half the light has (shot noise) twice the relative noise variance after
+        # the normalisation -> inverse variance weight proportional to its light.
+        light = 1. / gmeas
+        okl = light[ok] if ok.any() else light
+        light = light / float(np.median(okl))
+        lo_, hi_ = np.percentile(okl / np.median(okl), [5, 95])
+        self.log(_('Brightness of the frames: %.0f %% to %.0f %% of the median (5 / 95 %% percentiles)')
+                 % (100 * lo_, 100 * hi_))
+        lightw = np.clip(light, 0.05, 2.).astype(np.float32) if p.light_weight else np.ones(N, np.float32)
+        if p.light_weight:
+            self.log(_('Weighting by light: weights %.2f to %.2f') % (float(lightw[ok].min()), float(lightw[ok].max())))
+        self.info['light'] = light.copy()
         self.info['selected'] = selected
         self.info['quality'] = q.copy()
         self.info['ok'] = ok.copy()
@@ -1266,7 +1301,7 @@ class Stacker:
         ref_cand = cand_sorted[(cand_sorted >= ref_lo) & (cand_sorted < ref_hi)]
         nref = p.ref_frames or int(np.clip(len(ref_cand) * 0.05, 5, 30))
         ref_idx = list(ref_cand[:nref])
-        _G.update(shifts=shifts, gains=gains, half_shape=(hh, hw))
+        _G.update(shifts=shifts, gains=gains, lightw=lightw, half_shape=(hh, hw))
         _G.pop('coarse_ref', None)
         rr = self._pool_map(_ref_frame, ref_idx, _('Reference'), chunks=1)
         acc = sum(r[1] for r in rr)

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.18.7
+- **Frame ranking without the noise part** (Peter: thin clouds distort the quality rating). The
+  sharpness (Laplacian energy / brightness², globally and per region) contained the frame noise,
+  which looks like fine detail. A frame dimmed by passing cirrus is relatively noisier and was
+  therefore rated *better*. Now the noise part (already computed for the percentage hint) is
+  subtracted before ranking, globally and per region. Shift and distortion (geometric seeing,
+  corrected by the warp) leave the rating unchanged, only real blur (defocus, astigmatism, coma)
+  lowers it. Tests on Peter's Jupiter 2026-12-06 064815, even/odd split: normal recording equal
+  or slightly better (+5 % fine-detail signal); with simulated cirrus (37 % of the frames at
+  30-90 % light) the old ranking picked only cloud frames (100 % of the global top 25 %), the
+  new one 43 % (= their share); S/N at 0.15-0.4 Nyquist 0.2-0.3x -> 0.6-0.7x of the clear stack.
+  CLI `--raw-sharpness` gives the old ranking.
+- New option **"Weight frames by light (clouds)"** (on by default; CLI `--no-light-weight`):
+  weight in the stack proportional to the frame's light (inverse noise variance after the
+  brightness normalisation). With the simulated cirrus S/N 0.6-0.7x -> 0.8-0.9x of the clear
+  stack; no effect on steady recordings. The log now shows the brightness range of the frames.
+- Manuals updated (en/de/es).
+
 ## 0.18.6
 - Option "Remove column stripes" removed again (Peter: only confuses). Its cause, the ringing of
   the dispersion shift, is fixed in 0.18.5; the stripes no longer appear (Peter's 204916 run

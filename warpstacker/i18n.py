@@ -572,6 +572,22 @@ DE = {
         'Lokale Auswahl: %d Regionen, je Region die besten %.0f %% (etwa %d Bilder); zusammen %d Bilder beteiligt, jedes nur in seinen Regionen (%.1f s)',
     '%s: %d frames read, about %d of them used per region: %.1f s':
         '%s: %d Bilder gelesen, davon je Region etwa %d verwendet: %.1f s',
+    'Weight frames by light (clouds)':
+        'Bilder nach Lichtmenge gewichten (Wolken)',
+    'Frames dimmed by thin clouds or haze carry less light and are noisier;\nthey count less in the stack (weight proportional to their light).\nUseful with passing cirrus. The ranking itself is never affected by brightness.':
+        'Durch Schleierwolken oder Dunst abgedunkelte Bilder haben weniger Licht und mehr Rauschen;\nsie zählen im Stack weniger (Gewicht proportional zur Lichtmenge).\nNützlich bei durchziehenden Cirren. Das Ranking selbst hängt nie von der Helligkeit ab.',
+    'do not weight frames by their light (default: darker frames, e.g. behind thin clouds, count less)':
+        'Bilder nicht nach Lichtmenge gewichten (Standard: dunklere Bilder, z. B. hinter Schleierwolken, zählen weniger)',
+    'rank by the sharpness including its noise part (before 0.18.7)':
+        'Ranking mit Schärfe einschließlich Rauschanteil (wie vor 0.18.7)',
+    'Brightness of the frames: %.0f %% to %.0f %% of the median (5 / 95 %% percentiles)':
+        'Helligkeit der Bilder: %.0f %% bis %.0f %% des Medians (5- / 95-%%-Perzentil)',
+    'Weighting by light: weights %.2f to %.2f':
+        'Gewichtung nach Lichtmenge: Gewichte %.2f bis %.2f',
+    'Sharpness (sorted, brightness normalised, noise removed), stacked: %s':
+        'Schärfe (sortiert, helligkeitsnormiert, ohne Rauschanteil), gestackt: %s',
+    'Ranking with noise-free, brightness independent sharpness, selection global or per image region':
+        'Ranking mit rauschbereinigter, helligkeitsunabhängiger Schärfe, Auswahl global oder pro Bildregion',
 }
 
 ES = {
@@ -1093,6 +1109,22 @@ ES = {
         'Selección local: %d regiones, en cada región el mejor %.0f %% (unas %d imágenes); en total participan %d imágenes, cada una solo en sus regiones (%.1f s)',
     '%s: %d frames read, about %d of them used per region: %.1f s':
         '%s: %d imágenes leídas, de ellas unas %d usadas por región: %.1f s',
+    'Weight frames by light (clouds)':
+        'Ponderar imágenes por la luz (nubes)',
+    'Frames dimmed by thin clouds or haze carry less light and are noisier;\nthey count less in the stack (weight proportional to their light).\nUseful with passing cirrus. The ranking itself is never affected by brightness.':
+        'Las imágenes atenuadas por nubes finas o calima tienen menos luz y más ruido;\ncuentan menos en el apilado (peso proporcional a su luz).\nÚtil con cirros pasajeros. La clasificación nunca depende del brillo.',
+    'do not weight frames by their light (default: darker frames, e.g. behind thin clouds, count less)':
+        'no ponderar las imágenes por su luz (por defecto: las más oscuras, p. ej. tras nubes finas, cuentan menos)',
+    'rank by the sharpness including its noise part (before 0.18.7)':
+        'clasificar por la nitidez incluido el ruido (como antes de 0.18.7)',
+    'Brightness of the frames: %.0f %% to %.0f %% of the median (5 / 95 %% percentiles)':
+        'Brillo de las imágenes: %.0f %% a %.0f %% de la mediana (percentiles 5 / 95)',
+    'Weighting by light: weights %.2f to %.2f':
+        'Ponderación por la luz: pesos %.2f a %.2f',
+    'Sharpness (sorted, brightness normalised, noise removed), stacked: %s':
+        'Nitidez (ordenada, normalizada al brillo, sin ruido), apiladas: %s',
+    'Ranking with noise-free, brightness independent sharpness, selection global or per image region':
+        'Clasificación por nitidez sin ruido e independiente del brillo, selección global o por región de la imagen',
 }
 
 TABLES = {'de': DE, 'es': ES}

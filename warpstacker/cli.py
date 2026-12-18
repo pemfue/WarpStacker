@@ -78,6 +78,10 @@ def main(argv=None):
     a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))
     a.add_argument('--common-overlap', action='store_true',
                    help=_('keep only the area covered by all frames (like PSS)'))
+    a.add_argument('--no-light-weight', action='store_true',
+                   help=_('do not weight frames by their light (default: darker frames, e.g. behind thin clouds, count less)'))
+    a.add_argument('--raw-sharpness', action='store_true',
+                   help=_('rank by the sharpness including its noise part (before 0.18.7)'))
     a.add_argument('--fast', action='store_true', help=_('flow at quarter resolution'))
     a.add_argument('--dark', default='',
                    help=_('dark or bias: image, video or folder of images (averaged)'))
@@ -97,7 +101,8 @@ def main(argv=None):
                    dispersion=not o.no_adc, common_overlap=o.common_overlap, track_moons=not o.no_moons,
                    derotate=o.derot, derot_axis=o.axis, derot_sign={'auto': 0, 'right': 1, 'left': -1, 'rechts': 1, 'links': -1}[o.sign],
                    derot_tilt=o.tilt, impact_check=o.impacts, impact_sigma=o.impact_sigma,
-                   calib_dark=o.dark, calib_flat=o.flat, calib_dark_mode=o.dark_mode)
+                   calib_dark=o.dark, calib_flat=o.flat, calib_dark_mode=o.dark_mode,
+                   light_weight=not o.no_light_weight, noise_free_rank=not o.raw_sharpness)
         last = {}
 
         def prog(stage, f):

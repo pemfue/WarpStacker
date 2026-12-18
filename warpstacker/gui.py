@@ -352,7 +352,7 @@ class Plot(QtWidgets.QWidget):
             p.setPen(QtGui.QPen(QtGui.QColor('#ffb74d'), 1, DASH))
             p.drawLine(QtCore.QPointF(xsel, m), QtCore.QPointF(xsel, m + h1))
             p.setPen(QtGui.QColor('#ccc'))
-            p.drawText(m + 4, m - 8, _('Sharpness (sorted, brightness normalised), stacked: %s')
+            p.drawText(m + 4, m - 8, _('Sharpness (sorted, brightness normalised, noise removed), stacked: %s')
                        % self.data['label'])
             p.drawText(m - 14, m + h1 + 4, '0')
             # quality over time (frame index), min..max scaled
@@ -492,6 +492,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pct.setSuffix(' %')
         self.local = QtWidgets.QCheckBox(_('Select best frames per image region'))
         self.norm = QtWidgets.QCheckBox(_('Normalise brightness'))
+        self.lightw = QtWidgets.QCheckBox(_('Weight frames by light (clouds)'))
+        self.lightw.setToolTip(_('Frames dimmed by thin clouds or haze carry less light and are noisier;\nthey count less in the stack (weight proportional to their light).\nUseful with passing cirrus. The ranking itself is never affected by brightness.'))
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
         self.overlap_all = QtWidgets.QCheckBox(_('Only common overlap (like PSS)'))
@@ -582,6 +584,7 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Best frames'), self.pct)
         form.addRow(self.local)
         form.addRow(self.norm)
+        form.addRow(self.lightw)
         form.addRow(self.defects)
         form.addRow(self.adc)
         form.addRow(self.moons)
@@ -719,6 +722,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.pct.setValue(float(s.value('pct', 50)))
         self.local.setChecked(s.value('local', 'true') in (True, 'true'))
         self.norm.setChecked(s.value('norm', 'true') in (True, 'true'))
+        self.lightw.setChecked(s.value('light_weight', 'true') in (True, 'true'))
         self.defects.setChecked(s.value('defects', 'true') in (True, 'true'))
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
@@ -748,6 +752,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('pct', self.pct.value())
         s.setValue('local', self.local.isChecked())
         s.setValue('norm', self.norm.isChecked())
+        s.setValue('light_weight', self.lightw.isChecked())
         s.setValue('defects', self.defects.isChecked())
         s.setValue('combine', self.combine.isChecked())
         s.setValue('adc', self.adc.isChecked())
@@ -773,7 +778,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return Params(mode='planet' if self.mode.currentIndex() == 0 else 'surface',
                       bayer=self._bayer_value(), debayer=self.debayer.currentText(),
                       select_percent=self.pct.value(), local_selection=self.local.isChecked(),
-                      normalize=self.norm.isChecked(),
+                      normalize=self.norm.isChecked(), light_weight=self.lightw.isChecked(),
                       min_overlap=self.overlap.value() / 100.,
                       min_coverage=self.coverage.value() / 100.,
                       fix_defects=self.defects.isChecked(),

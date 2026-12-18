@@ -1,4 +1,4 @@
-# WarpStacker 0.18.6
+# WarpStacker 0.18.7
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -55,7 +55,7 @@ an orange arrow along the equator shows the direction of rotation (where the clo
 - **Calibration** with dark / bias and flat (image, video or folder): offset only (median of the
   bias) or whole dark pixel by pixel; flat normalised per Bayer colour (dust, vignetting)
 - Automatic hot/cold pixel removal (no dark frame needed)
-- Ranking by brightness normalised sharpness; best X % globally or **per image region**
+- Ranking by noise-free, brightness independent sharpness (thin clouds and geometric seeing do not distort it); best X % globally or **per image region**
 - Global alignment by phase correlation over the whole field (large jumps caused by wind)
 - Warp field (DIS optical flow) at half resolution, smoothed
 - **Derotation** for Jupiter, Saturn and Mars: spheroid geometry, polar axis from the belts,

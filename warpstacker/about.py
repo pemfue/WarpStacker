@@ -23,7 +23,7 @@ DOCS = {'en': os.path.join(ROOT, 'doc', 'WarpStacker_Manual_en.pdf'),
 FEATURES = [
     'Stacking of planetary and lunar videos (AVI, SER) without alignment boxes',
     'Warp field: dense optical flow (DIS) per pixel, sub-pixel correction of every frame',
-    'Ranking with brightness normalised sharpness, selection global or per image region',
+    'Ranking with noise-free, brightness independent sharpness, selection global or per image region',
     'Global alignment by phase correlation, even with large jumps caused by wind',
     'Derotation for Jupiter, Saturn and Mars (spheroid geometry, ephemeris, automatic direction)',
     'Combine several videos into one recording, even with a rotated camera',
