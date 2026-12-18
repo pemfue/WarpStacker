@@ -18,7 +18,7 @@ except ImportError:
 
 from . import __version__
 from .calibration import CalibrationError
-from .engine import Params, Stacker, Cancelled, VideoMismatch, save_tiff16
+from .engine import Params, Stacker, Cancelled, VideoMismatch, log_colour, save_tiff16
 from .cli import output_name
 from .video import open_video
 from .rectime import recording_start
@@ -1090,7 +1090,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # ---- run
     def log(self, s):
-        self.logw.appendPlainText(s)
+        col = log_colour(s)
+        if col is None:
+            self.logw.appendPlainText(s)
+        else:
+            import html
+            self.logw.appendHtml('<span style="color:%s; font-weight:bold">%s</span>'
+                                 % (col, html.escape(s).replace('\n', '<br>')))
+            self.logw.setCurrentCharFormat(QtGui.QTextCharFormat())   # next lines plain again
 
     def start(self):
         if not self.files.count():

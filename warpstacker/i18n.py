@@ -340,6 +340,8 @@ DE = {
         'Video %d: gleiche Lage wie das erste Video (Übereinstimmung %.3f)',
     'Video %d: turned by %+.1f° against the first video%s (cross correlation %.3f, unturned %.3f) -> turned back':
         'Video %d: um %+.1f° gegenüber dem ersten Video verdreht%s (Kreuzkorrelation %.3f, ungedreht %.3f) -> zurückgedreht',
+    'Video %d (%s) does not show the same planet as the first video (%s): size %.0f%% and elongation %.2f against %.2f of the first video. Stacking stopped - please combine only videos of the same object.':
+        'Video %d (%s) zeigt nicht denselben Planeten wie das erste Video (%s): Größe %.0f%% und Streckung %.2f gegen %.2f beim ersten Video. Stacken abgebrochen - bitte nur Videos desselben Objekts kombinieren.',
     'Video %d: same orientation as the first video (cross correlation %.3f)':
         'Video %d: gleiche Lage wie das erste Video (Kreuzkorrelation %.3f)',
     'Video %d (%s) does not show the same region as the first video (%s): best cross correlation %.3f at any rotation (same region: about 0.6-1.0, limit 0.45). Stacking stopped - please combine only videos of the same region.':
@@ -891,6 +893,8 @@ ES = {
         'Vídeo %d: misma orientación que el primer vídeo (coincidencia %.3f)',
     'Video %d: turned by %+.1f° against the first video%s (cross correlation %.3f, unturned %.3f) -> turned back':
         'Vídeo %d: girado %+.1f° respecto al primer vídeo%s (correlación cruzada %.3f, sin girar %.3f) -> girado de vuelta',
+    'Video %d (%s) does not show the same planet as the first video (%s): size %.0f%% and elongation %.2f against %.2f of the first video. Stacking stopped - please combine only videos of the same object.':
+        'El vídeo %d (%s) no muestra el mismo planeta que el primero (%s): tamaño %.0f%% y alargamiento %.2f frente a %.2f del primer vídeo. Apilado cancelado - combine solo vídeos del mismo objeto.',
     'Video %d: same orientation as the first video (cross correlation %.3f)':
         'Vídeo %d: misma orientación que el primer vídeo (correlación cruzada %.3f)',
     'Video %d (%s) does not show the same region as the first video (%s): best cross correlation %.3f at any rotation (same region: about 0.6-1.0, limit 0.45). Stacking stopped - please combine only videos of the same region.':

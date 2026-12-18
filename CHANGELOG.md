@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.11
+- **Planets: different objects stop stacking** (Peter: "not Jupiter with Mars"). When combining
+  in planet mode, the size (area of the bright disk, rings included) and the elongation of each
+  video are compared with the first video; more than 1.3x area or 1.25x elongation -> stop with a
+  message. Tests: Jupiter+Saturn (13 %, 2.18 vs 1.07), Jupiter+Venus, Mars+Saturn stopped;
+  Saturn+Saturn (other night), Jupiter+Jupiter (2.12 / 6.12) pass. Note: the same planet at a
+  different image scale (other Barlow, other date months apart) also stops (Jupiter1 + bad seeing
+  video: 68 %).
+- **Errors and warnings in red, notes in orange** in the log window (and in the terminal for the
+  CLI), for Moon / Sun and planets.
+
 ## 0.18.10
 - **Moon / Sun regions: turned videos are found at any angle, different regions stop stacking**
   (Peter: "abbrechen"; "if an image is only rotated, it can be turned"). 0.18.9 used a weak

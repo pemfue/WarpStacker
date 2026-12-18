@@ -39,6 +39,8 @@ DEBAYER_SUFFIX = {'Bilinear': '', 'VNG': '_VNG', 'Edge aware': '_EA'}
 THUMB_SIZE = 320          # max side of the thumbnails used for the global alignment
 ROT_MIN_MATCH = 0.25      # rotation between videos: minimum correlation of the turned image
 ROT_MIN_GAIN = 0.10       # ... and, for upside down, minimum gain over the unturned image
+PLANET_AREA_RATIO = 1.3   # combine planets: disk area may differ at most this factor (same object)
+PLANET_ASPECT_RATIO = 1.25  # ... and the elongation (Saturn with rings, Venus phase) this factor
 FOREIGN_MAX_MATCH = 0.45  # combine: best cross correlation below this = other region -> stop
 FLIP_FRAMES = 4           # surface: frames per video for the rotation test
 FLIP_MIN_MATCH = 0.45     # surface: cross correlation (NCC, high-pass thumbnails) for a decision 0/180 deg
@@ -76,6 +78,20 @@ def _glow_model(img, cx, cy, r_in, arc=16.):
         sw = np.lib.stride_tricks.sliding_window_view(pad, wv, axis=0)
         bgp[:, cols] = np.median(sw, axis=-1)
     return cv2.warpPolar(bgp, (w, h), (cx, cy), rmax, flags + cv2.WARP_INVERSE_MAP)
+
+
+LOG_RED = ('ERROR:', 'FEHLER:', 'WARNING:', 'WARNUNG:', 'AVISO:')
+LOG_ORANGE = ('Note:', 'Hinweis:', 'Nota:')
+
+
+def log_colour(line):
+    """Colour for a log line (GUI and terminal): errors / warnings red, notes orange, else None."""
+    t = line.lstrip()
+    if t.startswith(LOG_RED):
+        return '#d00000'
+    if t.startswith(LOG_ORANGE):
+        return '#c06000'
+    return None
 
 
 class VideoMismatch(Exception):
@@ -1523,12 +1539,34 @@ class Stacker:
         if p.mode != 'planet' or lit.mean() > 0.5 or border.mean() > 0.25:
             self._part_flip(v, part_frames)
             return
+        def shape(m):
+            # area and elongation of the planet (largest bright area; rings included)
+            b = cv2.GaussianBlur(m, (0, 0), 2.)
+            b = b - float(np.median(b))
+            mk = (b > 0.3 * float(b.max())).astype(np.uint8)
+            n, lab, st, _c = cv2.connectedComponentsWithStats(mk)
+            j = 1 + int(np.argmax(st[1:, 4]))
+            ys, xs = np.nonzero(lab == j)
+            ev = np.linalg.eigvalsh(np.cov(np.vstack([xs, ys]).astype(np.float64)))
+            return float(len(xs)), math.sqrt(max(ev[1], 1e-9) / max(ev[0], 1e-9))
+
+        s0 = shape(m0)
         a0 = derotation.band_axis(m0, derotation.estimate(m0, planet, None).axis_deg)
         disk = cv2.erode(bright.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
         h0 = hp(m0)
         angles = [0.]
         for k in range(1, len(v.parts)):
             mk = part_mean(k)
+            sk = shape(mk)
+            ra, re_ = sk[0] / s0[0], sk[1] / s0[1]
+            if not (1. / PLANET_AREA_RATIO <= ra <= PLANET_AREA_RATIO) or \
+                    not (1. / PLANET_ASPECT_RATIO <= re_ <= PLANET_ASPECT_RATIO):
+                raise VideoMismatch(
+                    _('Video %d (%s) does not show the same planet as the first video (%s): size %.0f%% '
+                      'and elongation %.2f against %.2f of the first video. Stacking stopped - please '
+                      'combine only videos of the same object.')
+                    % (k + 1, os.path.basename(v.paths[k]), os.path.basename(v.paths[0]),
+                       100. * ra, sk[1], s0[1]))
             ak = derotation.band_axis(mk, derotation.estimate(mk, planet, None).axis_deg)
             d = (ak - a0 + 90.) % 180. - 90.
             cand = {}

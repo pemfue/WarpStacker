@@ -6,7 +6,7 @@ import os
 import sys
 
 from .calibration import CalibrationError
-from .engine import Params, Stacker, VideoMismatch, save_tiff16
+from .engine import Params, Stacker, VideoMismatch, log_colour, save_tiff16
 from .i18n import _
 
 
@@ -110,11 +110,19 @@ def main(argv=None):
             if last.get(stage) != k:
                 last[stage] = k
                 print('  %s %d %%' % (stage, k * 10), file=sys.stderr)
-        s = Stacker(v, p, progress=prog, log=print)
+        def log(line, file=None):
+            f = file or sys.stdout
+            col = log_colour(line) if f.isatty() else None
+            if col is None:
+                print(line, file=f)
+            else:                                   # red / orange in the terminal
+                print('\033[1;%sm%s\033[0m' % ('31' if col == '#d00000' else '33', line), file=f)
+        s = Stacker(v, p, progress=prog, log=log)
         try:
             img = s.run()
         except (CalibrationError, VideoMismatch) as ex:
-            sys.exit(_('ERROR: %s\n%s') % (ex, ''))
+            log((_('ERROR: %s\n%s') % (ex, '')).rstrip(), sys.stderr)
+            sys.exit(1)
         out = output_name(v, p, o.outdir)
         save_tiff16(out, img, s.video.bit_depth)
         print('->', out)
