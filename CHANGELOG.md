@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.12
+- **Fix: Saturn + Venus were combined** (Peter). 0.18.11 compared the elongation of the disk;
+  Saturn with rings (2.18) and the Venus crescent (2.64) differed only by 1.21x, below the limit
+  1.25. Now the outline is compared rotation- and scale-invariant (Hu moments, cv2.matchShapes
+  I1): same planet 0.001-0.08 (Jupiter 2.12./6.12., Saturn 1.12. against older videos),
+  Saturn/Venus 0.42-1.09, round planets against Saturn >= 0.7, against Venus >= 1.1; limit 0.2.
+  Area limit unchanged (1.3x). Jupiter and Mars are both round: they are told apart by size only.
+
 ## 0.18.11
 - **Planets: different objects stop stacking** (Peter: "not Jupiter with Mars"). When combining
   in planet mode, the size (area of the bright disk, rings included) and the elongation of each

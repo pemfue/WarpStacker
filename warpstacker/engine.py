@@ -40,7 +40,7 @@ THUMB_SIZE = 320          # max side of the thumbnails used for the global align
 ROT_MIN_MATCH = 0.25      # rotation between videos: minimum correlation of the turned image
 ROT_MIN_GAIN = 0.10       # ... and, for upside down, minimum gain over the unturned image
 PLANET_AREA_RATIO = 1.3   # combine planets: disk area may differ at most this factor (same object)
-PLANET_ASPECT_RATIO = 1.25  # ... and the elongation (Saturn with rings, Venus phase) this factor
+PLANET_SHAPE_DIST = 0.2   # ... and the outline (cv2.matchShapes I1: rings, Venus phase) at most this
 FOREIGN_MAX_MATCH = 0.45  # combine: best cross correlation below this = other region -> stop
 FLIP_FRAMES = 4           # surface: frames per video for the rotation test
 FLIP_MIN_MATCH = 0.45     # surface: cross correlation (NCC, high-pass thumbnails) for a decision 0/180 deg
@@ -1540,15 +1540,14 @@ class Stacker:
             self._part_flip(v, part_frames)
             return
         def shape(m):
-            # area and elongation of the planet (largest bright area; rings included)
+            # area and outline of the planet (largest bright area; rings included)
             b = cv2.GaussianBlur(m, (0, 0), 2.)
             b = b - float(np.median(b))
             mk = (b > 0.3 * float(b.max())).astype(np.uint8)
             n, lab, st, _c = cv2.connectedComponentsWithStats(mk)
-            j = 1 + int(np.argmax(st[1:, 4]))
-            ys, xs = np.nonzero(lab == j)
-            ev = np.linalg.eigvalsh(np.cov(np.vstack([xs, ys]).astype(np.float64)))
-            return float(len(xs)), math.sqrt(max(ev[1], 1e-9) / max(ev[0], 1e-9))
+            mk = (lab == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
+            cs = cv2.findContours(mk, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[-2]
+            return float(mk.sum()), max(cs, key=cv2.contourArea)
 
         s0 = shape(m0)
         a0 = derotation.band_axis(m0, derotation.estimate(m0, planet, None).axis_deg)
@@ -1558,15 +1557,17 @@ class Stacker:
         for k in range(1, len(v.parts)):
             mk = part_mean(k)
             sk = shape(mk)
-            ra, re_ = sk[0] / s0[0], sk[1] / s0[1]
-            if not (1. / PLANET_AREA_RATIO <= ra <= PLANET_AREA_RATIO) or \
-                    not (1. / PLANET_ASPECT_RATIO <= re_ <= PLANET_ASPECT_RATIO):
+            ra = sk[0] / s0[0]
+            # outline: rotation and scale invariant (Hu moments); same planet <= 0.08,
+            # Saturn against Venus >= 0.4, round against Saturn >= 0.7
+            ds = float(cv2.matchShapes(s0[1], sk[1], cv2.CONTOURS_MATCH_I1, 0.))
+            if not (1. / PLANET_AREA_RATIO <= ra <= PLANET_AREA_RATIO) or ds > PLANET_SHAPE_DIST:
                 raise VideoMismatch(
-                    _('Video %d (%s) does not show the same planet as the first video (%s): size %.0f%% '
-                      'and elongation %.2f against %.2f of the first video. Stacking stopped - please '
-                      'combine only videos of the same object.')
+                    _('Video %d (%s) does not show the same planet as the first video (%s): size %.0f%%, '
+                      'shape difference %.2f (same planet: size 77-130%%, shape up to %.2f). Stacking '
+                      'stopped - please combine only videos of the same object.')
                     % (k + 1, os.path.basename(v.paths[k]), os.path.basename(v.paths[0]),
-                       100. * ra, sk[1], s0[1]))
+                       100. * ra, ds, PLANET_SHAPE_DIST))
             ak = derotation.band_axis(mk, derotation.estimate(mk, planet, None).axis_deg)
             d = (ak - a0 + 90.) % 180. - 90.
             cand = {}
