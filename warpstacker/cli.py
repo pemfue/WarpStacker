@@ -24,6 +24,8 @@ def output_name(path, p, outdir=None):
         tag += 'L'
     if p.two_pass:
         tag += '_2p'
+    if getattr(p, 'bin2', False):
+        tag += '_bin2'
     if p.derotate in ('Jupiter', 'Saturn', 'Mars'):
         tag += '_derot' + {1: 'R', -1: 'L'}.get(getattr(p, 'derot_sign', 0), '')
     if p.flow_preset == 'none':
@@ -76,6 +78,8 @@ def main(argv=None):
     a.add_argument('--impact-sigma', type=float, default=7.0,
                    help=_('threshold for impact flashes in sigma (default 7)'))
     a.add_argument('--no-adc', action='store_true', help=_('no dispersion correction'))
+    a.add_argument('--bin2', action='store_true',
+                   help=_('2x2 binning of every frame (oversampled recordings, result half size)'))
     a.add_argument('--common-overlap', action='store_true',
                    help=_('keep only the area covered by all frames (like PSS)'))
     a.add_argument('--no-light-weight', action='store_true',
@@ -98,7 +102,7 @@ def main(argv=None):
                    flow_scale=4 if o.fast else 2, fix_defects=not o.no_defects,
                    flow_preset='none' if o.no_warp else 'medium',
                    two_pass=o.two_pass, ref_first_video=not o.ref_all,
-                   dispersion=not o.no_adc, common_overlap=o.common_overlap, track_moons=not o.no_moons,
+                   dispersion=not o.no_adc, common_overlap=o.common_overlap, bin2=o.bin2, track_moons=not o.no_moons,
                    derotate=o.derot, derot_axis=o.axis, derot_sign={'auto': 0, 'right': 1, 'left': -1, 'rechts': 1, 'links': -1}[o.sign],
                    derot_tilt=o.tilt, impact_check=o.impacts, impact_sigma=o.impact_sigma,
                    calib_dark=o.dark, calib_flat=o.flat, calib_dark_mode=o.dark_mode,

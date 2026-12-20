@@ -527,6 +527,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tilt.setToolTip(_('Tilt of the polar axis towards Earth (planetocentric latitude of Earth).\n> 0: the upper pole in the image is tilted towards us.\nautomatic: amount from the built-in ephemeris (date from the\nfile name), which pole faces us is tested while stacking.'))
         self.combine = QtWidgets.QCheckBox(_('All videos as one recording (4 GB parts)'))
         self.combine.setToolTip(_('The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).'))
+        self.bin2 = QtWidgets.QCheckBox(_('Binning 2x2 (oversampled recordings)'))
+        self.bin2.setToolTip(_('Every 2x2 pixels become one pixel (mean), result half size.\nFor recordings finer than the optics can resolve, e.g. mono camera\nwith IR filter at long focal length: no detail lost, 4x faster, less noise.\nColour cameras: one colour pixel per Bayer cell.'))
         self.two_pass = QtWidgets.QCheckBox(_('Two passes (reference from the warp stack)'))
         self.two_pass.setToolTip(_('Pass 1 stacks against the reference from the best frames.\nPass 2 takes the warp corrected result as the new\nreference and stacks all frames again.'))
         # Warp accuracy, region size and the number of processes are no longer user settings
@@ -594,6 +596,7 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Direction'), self.dsign)
         form.addRow(_('Tilt towards Earth'), self.tilt)
         form.addRow(self.combine)
+        form.addRow(self.bin2)
         form.addRow(self.two_pass)
         form.addRow(self.overlap_all)
         form.addRow(_('Minimum overlap'), self.overlap)
@@ -737,6 +740,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.dsign.setCurrentIndex(int(s.value('dsign', 0)))
         self.tilt.setValue(float(s.value('tilt', -31)))
         self.two_pass.setChecked(s.value('two_pass', 'false') in (True, 'true'))
+        self.bin2.setChecked(s.value('bin2', 'false') in (True, 'true'))
         self.outdir.setText(s.value('outdir', ''))
         self.overlap.setValue(int(s.value('overlap', 60)))
         self.coverage.setValue(int(s.value('coverage', 70)))
@@ -764,6 +768,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('dsign', self.dsign.currentIndex())
         s.setValue('tilt', self.tilt.value())
         s.setValue('two_pass', self.two_pass.isChecked())
+        s.setValue('bin2', self.bin2.isChecked())
         s.setValue('outdir', self.outdir.text())
         s.setValue('overlap', self.overlap.value())
         s.setValue('coverage', self.coverage.value())
@@ -783,7 +788,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       min_coverage=self.coverage.value() / 100.,
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
-                      common_overlap=self.overlap_all.isChecked(),
+                      common_overlap=self.overlap_all.isChecked(), bin2=self.bin2.isChecked(),
                       track_moons=self.moons.isChecked(),
                       impact_check=self.impacts.isChecked(),
                       derotate=('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()],

@@ -128,6 +128,7 @@ class Params:
         self.two_pass = False            # 2nd pass: reference = warp corrected stack of pass 1
         self.dispersion = True           # correct atmospheric dispersion (R/B against G)
         self.common_overlap = False      # crop to the area covered by ALL frames (like PSS)
+        self.bin2 = False                # 2x2 binning of every frame (oversampled recordings)
         self.track_moons = True          # planet mode: follow moons moving through the field
         self.derotate = 'off'            # 'off', 'Jupiter', 'Saturn', 'Mars' (planet mode)
         self.derot_axis = None           # polar axis angle in degrees (None = automatic)
@@ -304,7 +305,7 @@ def _sharpness_map(m):
 
 
 def _raw(i):
-    """Raw frame i with defect (hot / cold) pixels replaced."""
+    """Raw frame i with defect (hot / cold) pixels replaced (and 2x2 binned if switched on)."""
     raw = _G['video'].frame(i)
     c = _G.get('calib')
     if c is not None:
@@ -314,7 +315,28 @@ def _raw(i):
         ys, xs, ny, nx = d
         raw = raw.copy()
         raw[ys, xs] = np.median(raw[ny, nx], axis=1).astype(raw.dtype)
+    b = _G.get('bin2')
+    if b:
+        raw = bin2(raw, b)
     return raw
+
+
+def bin2(raw, bayer):
+    """2x2 binning (mean, so the value range stays). Mono / colour frames: every 2x2 block
+    becomes one pixel. Bayer mosaic: every 2x2 cell becomes one colour pixel (B, G, R; the two
+    greens averaged), i.e. 'super pixel' debayering. Returns float32."""
+    h, w = raw.shape[:2]
+    r = raw[:h - (h & 1), :w - (w & 1)].astype(np.float32)
+    if r.ndim == 3 or bayer == 'Mono':
+        return (r[0::2, 0::2] + r[0::2, 1::2] + r[1::2, 0::2] + r[1::2, 1::2]) * 0.25
+    pos = {c: [] for c in 'RGB'}
+    for k, c in enumerate(bayer):
+        pos[c].append(divmod(k, 2))
+    out = np.empty((r.shape[0] // 2, r.shape[1] // 2, 3), np.float32)
+    for ch, c in enumerate('BGR'):
+        pl = [r[oy::2, ox::2] for oy, ox in pos[c]]
+        out[..., ch] = pl[0] if len(pl) == 1 else (pl[0] + pl[1]) * 0.5
+    return out
 
 
 def find_defects(video, frames, bayer, log=lambda s: None, calib=None):
@@ -1022,6 +1044,8 @@ class Stacker:
         if p.bayer != 'Mono' and (H & 1 or W & 1):
             H -= H & 1
             W -= W & 1
+        if p.bin2:
+            H, W = H // 2, W // 2
         hh, hw = H // 2, W // 2
         s = THUMB_SIZE / max(hw, hh)
         s = min(s, 1.)
@@ -1045,6 +1069,9 @@ class Stacker:
                                              bsrc))
         _G.clear()
         _G.update(video=v, p=p, thumb_size=(tw, th))
+        if p.bin2:
+            self.log(_('Binning 2x2: %dx%d') % (W, H) + (
+                '' if p.bayer == 'Mono' else ' (' + _('colour from each Bayer cell') + ')'))
 
         # dark / bias and flat
         if p.calib_dark or p.calib_flat:
@@ -1066,6 +1093,8 @@ class Stacker:
                 self.log(_('Sensor defects: none found'))
             self.info['defects'] = 0 if _G['defects'] is None else len(_G['defects'][0])
             self.progress(_('Sensor defects'), 1.)
+        if p.bin2:
+            _G['bin2'] = p.bayer
         self._check()
 
         # region size for the local selection
@@ -2125,6 +2154,7 @@ class Stacker:
         res['shifts'] = np.asarray(_G['shifts'], np.float32).copy()
         res['ok'] = np.asarray(self.info.get('ok'), bool).copy()
         res['bayer'] = self.p.bayer
+        res['scale'] = 2 if self.p.bin2 else 1      # clips are cut from the unbinned frames
         sc = read_sidecar(self.path)
         t0, src = (sc['start'], sc['file']) if sc and 'start' in sc \
             else (start_time_from_name(self.path), 'file name')

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.18.14
+- **New option "Binning 2x2 (oversampled recordings)"** (Peter; CLI `--bin2`, off by default).
+  Every 2x2 pixels are averaged into one pixel before alignment and stacking (after dark/flat and
+  hot pixel removal); the result is half as large and the file name gets `_bin2`. For recordings
+  that are finer than the optics resolve, e.g. ASI678MM + IR-pass filter at f/10 (diffraction
+  limit ~0.21 cycles/pixel instead of 0.5): no detail is lost, stacking is 2-6x faster, and
+  sharpening no longer works on pure noise. Colour (Bayer) videos: one colour pixel per Bayer
+  cell ("super pixel"). Impact clips are still cut from the full resolution frames.
+  Tests: synthetic oversampled mono series - same result as stacking at full size and halving
+  afterwards (fine-detail correlation 0.992 vs 0.993), Moon colour crop 29 s -> 5 s, colours equal.
+
 ## 0.18.13
 - **Fix: false note "parts of the planet are only contained in some of the frames"** (Peter).
   Since 0.17.7 the field of the first frame is kept in planet mode; the note checked the whole

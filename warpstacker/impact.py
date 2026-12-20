@@ -581,7 +581,11 @@ def write_clip(video, res, ev, base, bayer):
         size = 256
     size -= size % 4                    # rows without padding in 24 bit AVI
     ok = res.get('ok')
+    sc = res.get('scale', 1)            # 2: stacked with 2x2 binning, clips stay full res
     cxp, cyp = ev['pos_frame_px']
+    cxp, cyp = cxp * sc, cyp * sc
+    size *= sc
+    shifts = np.asarray(shifts, np.float64) * sc
     dpk = shifts[pk]
     frames, last = [], dpk
     for i in range(lo, hi + 1):

@@ -106,6 +106,16 @@ DE = {
         'Videos hinzufügen…',
     'Alignment':
         'Ausrichtung',
+    'Binning 2x2 (oversampled recordings)':
+        'Binning 2x2 (überabgetastete Aufnahmen)',
+    'Every 2x2 pixels become one pixel (mean), result half size.\nFor recordings finer than the optics can resolve, e.g. mono camera\nwith IR filter at long focal length: no detail lost, 4x faster, less noise.\nColour cameras: one colour pixel per Bayer cell.':
+        'Je 2x2 Pixel werden zu einem Pixel gemittelt, Ergebnis halb so groß.\nFür Aufnahmen, die feiner abgetastet sind, als die Optik auflöst, z. B. Mono-Kamera\nmit IR-Filter bei langer Brennweite: kein Detailverlust, 4x schneller, weniger Rauschen.\nFarbkameras: ein Farbpixel pro Bayer-Zelle.',
+    '2x2 binning of every frame (oversampled recordings, result half size)':
+        '2x2-Binning jedes Bildes (überabgetastete Aufnahmen, Ergebnis halb so groß)',
+    'Binning 2x2: %dx%d':
+        'Binning 2x2: %dx%d',
+    'colour from each Bayer cell':
+        'Farbe aus jeder Bayer-Zelle',
     'All videos as one recording (4 GB parts)':
         'Alle Videos als eine Aufnahme (4-GB-Teile)',
     'Analysis':
@@ -653,6 +663,16 @@ ES = {
         'Añadir vídeos…',
     'Alignment':
         'Alineación',
+    'Binning 2x2 (oversampled recordings)':
+        'Binning 2x2 (grabaciones sobremuestreadas)',
+    'Every 2x2 pixels become one pixel (mean), result half size.\nFor recordings finer than the optics can resolve, e.g. mono camera\nwith IR filter at long focal length: no detail lost, 4x faster, less noise.\nColour cameras: one colour pixel per Bayer cell.':
+        'Cada 2x2 píxeles se promedian en un píxel, resultado a la mitad de tamaño.\nPara grabaciones más finas de lo que resuelve la óptica, p. ej. cámara mono\ncon filtro IR a focal larga: sin pérdida de detalle, 4x más rápido, menos ruido.\nCámaras a color: un píxel de color por celda Bayer.',
+    '2x2 binning of every frame (oversampled recordings, result half size)':
+        'binning 2x2 de cada fotograma (grabaciones sobremuestreadas, resultado a la mitad de tamaño)',
+    'Binning 2x2: %dx%d':
+        'Binning 2x2: %dx%d',
+    'colour from each Bayer cell':
+        'color de cada celda Bayer',
     'All videos as one recording (4 GB parts)':
         'Combinar todos los vídeos (partes de 4 GB)',
     'Analysis':
