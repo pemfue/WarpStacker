@@ -1417,6 +1417,7 @@ class Stacker:
         img = acc / np.maximum(wacc, 1e-6)[..., None] if acc.ndim == 3 else \
             acc / np.maximum(wacc, 1e-6)
         keep = None
+        pmask = None
         if p.mode == 'planet':
             # never cut into the planet: its box (+ margin) is kept even where fewer frames
             # cover it (planet near the frame edge in some videos)
@@ -1432,6 +1433,12 @@ class Stacker:
             if nl > 2:
                 mask = (lab == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
             ys, xs = np.nonzero(mask)
+            # object itself for the coverage note: bright area wherever any frame covers it
+            # (also parts of the Moon / planet that only few frames contain), largest only
+            om = ((mb > 0.05 * float(mb.max())) & (self.count > 0)).astype(np.uint8)
+            nl, lab, st, _c = cv2.connectedComponentsWithStats(om, connectivity=8)
+            if nl > 1:
+                pmask = lab == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
             if len(ys):
                 m = 12
                 keep = (max(int(ys.min()) - m, 0), min(int(ys.max()) + m + 1, img.shape[0]),
@@ -1451,7 +1458,9 @@ class Stacker:
         if cov > p.min_coverage:
             self.log(_('Only the common overlap of all frames is kept'))
         y0, y1, x0, x1 = crop
-        if keep is not None and self.count[keep[0]:keep[1], keep[2]:keep[3]].min() < \
+        # note only if the object itself (bright area: planet disk / Moon) is thinly covered -
+        # not the dark sky of the kept first-frame field around a planet (0.18.13)
+        if pmask is not None and pmask.any() and float(np.percentile(self.count[pmask], 1)) < \
                 cov * float(np.percentile(self.count, 90)):
             self.log(_('Note: parts of the planet are only contained in some of the frames (planet near the frame edge in some videos) - more noise there.'))
         img = img[y0:y1, x0:x1]

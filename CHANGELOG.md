@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.13
+- **Fix: false note "parts of the planet are only contained in some of the frames"** (Peter).
+  Since 0.17.7 the field of the first frame is kept in planet mode; the note checked the whole
+  kept area, i.e. also the dark sky around the planet, which fewer frames cover. It appeared for
+  almost every planet stack. Now only the object itself (largest bright area: planet disk or
+  Moon) is checked. Tests: Jupiter1, Jupiter2, Saturn2, Mars no note any more, Moon (Mond3) still
+  noted; stacked images bit-identical.
+
 ## 0.18.12
 - **Fix: Saturn + Venus were combined** (Peter). 0.18.11 compared the elongation of the disk;
   Saturn with rings (2.18) and the Venus crescent (2.64) differed only by 1.21x, below the limit
