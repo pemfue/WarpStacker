@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.18.17
+- **Fix: parts of Saturn's thin ring were taken for moons** (Peter's Saturn 2025-10-31: most of the
+  "moons" in the log lay on the ring). With the ring nearly edge-on it is too faint for the
+  planet mask, and its structure passed the moon search. Long narrow arms at the planet are now
+  left out of the search; the log says so. Moons in front of the ring are therefore not tracked.
+
+## 0.18.16
+- **Fix: hard edge where the disks of two tracked moons overlap.** Every tracked moon is followed
+  in a small disk; the box around the second disk overwrote part of the first one, which left a
+  straight, sharp edge. Overlapping disks are now blended smoothly. Stacks without overlapping
+  moon disks are unchanged.
+
+## 0.18.15
+- **The log shows the mode** (Peter): "Mode: Planet" or "Mode: Moon / surface" right below the
+  file name.
+- **The log now says why moons were not searched** (Peter: nothing in the log about the moons).
+  The search only runs in mode "Planet", with "Track moons" switched on and at least 30 selected
+  frames; otherwise it was skipped silently. Now there is a line for each case; in mode "Moon /
+  surface" only if the recording looks like a planet (small bright object, dark sky around it).
+  Moon search and tracking themselves are unchanged.
+
 ## 0.18.14
 - **New option "Binning 2x2 (oversampled recordings)"** (Peter; CLI `--bin2`, off by default).
   Every 2x2 pixels are averaged into one pixel before alignment and stacking (after dark/flat and

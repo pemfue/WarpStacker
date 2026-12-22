@@ -234,6 +234,8 @@ DE = {
         'Monde: %d gefunden und nachgeführt (%.1f s)',
     'Moons: none found':
         'Monde: keine gefunden',
+    'Moons: the thin ring is left out of the search (moons in front of it are not tracked)':
+        'Monde: der schmale Ring bleibt bei der Suche außen vor (Monde vor dem Ring werden nicht nachgeführt)',
     'Moons: none to track':
         'Monde: keine nachzuführen',
     'Moons: object at x=%.0f y=%.0f too close to the planet, not tracked':
@@ -577,6 +579,10 @@ DE = {
     'offset only (bias)': 'nur Offset (Bias)',
     'offset: subtract only the median of the dark (bias); dark: pixel by pixel': 'offset: nur den Median des Darks abziehen (Bias); dark: pixelweise',
     'whole dark, pixel by pixel': 'ganzes Dark, pixelweise',
+    'Note: mode "Moon / surface" is set, but the recording looks like a planet. Moon search, moon tracking and derotation only work in mode "Planet".': 'Hinweis: Modus „Mond / Oberfläche“ ist eingestellt, die Aufnahme sieht aber nach einem Planeten aus. Mondsuche, Nachführung der Monde und Derotation arbeiten nur im Modus „Planet“.',
+    'Mode: %s': 'Modus: %s',
+    'Moons: search switched off in the settings': 'Monde: Suche in den Einstellungen ausgeschaltet',
+    'Moons: not searched, only %d frames selected (at least %d needed)': 'Monde: nicht gesucht, nur %d Frames ausgewählt (mindestens %d nötig)',
     'Moon at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Mond bei x=%.0f y=%.0f: Bewegung in dieser kurzen / unruhigen Aufnahme nicht messbar (%.1f ± %.1f px), nicht nachgeführt',
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Beste Bilder: etwa %d %% empfohlen für diese Aufnahme (Bilder mit mindestens 80 %% der Spitzenschärfe, ohne Rauschanteil); eingestellt: %.0f %%',
     'select per image region (default)': 'Auswahl pro Bildregion (Standard)',
@@ -791,6 +797,8 @@ ES = {
         'Lunas: %d encontradas y seguidas (%.1f s)',
     'Moons: none found':
         'Lunas: no se encontró ninguna',
+    'Moons: the thin ring is left out of the search (moons in front of it are not tracked)':
+        'Lunas: el anillo fino queda fuera de la búsqueda (las lunas delante del anillo no se siguen)',
     'Moons: none to track':
         'Lunas: ninguna que seguir',
     'Moons: object at x=%.0f y=%.0f too close to the planet, not tracked':
@@ -1140,6 +1148,10 @@ ES = {
     'offset only (bias)': 'solo offset (bias)',
     'offset: subtract only the median of the dark (bias); dark: pixel by pixel': 'offset: restar solo la mediana del dark (bias); dark: píxel a píxel',
     'whole dark, pixel by pixel': 'dark completo, píxel a píxel',
+    'Note: mode "Moon / surface" is set, but the recording looks like a planet. Moon search, moon tracking and derotation only work in mode "Planet".': 'Nota: está seleccionado el modo «Luna / superficie», pero la grabación parece un planeta. La búsqueda y el seguimiento de lunas y la derotación solo funcionan en el modo «Planeta».',
+    'Mode: %s': 'Modo: %s',
+    'Moons: search switched off in the settings': 'Lunas: búsqueda desactivada en los ajustes',
+    'Moons: not searched, only %d frames selected (at least %d needed)': 'Lunas: no se buscaron, solo %d fotogramas seleccionados (se necesitan al menos %d)',
     'Moon at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Luna en x=%.0f y=%.0f: movimiento no medible en esta grabación corta / inestable (%.1f ± %.1f px), sin seguimiento',
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Mejores imágenes: se recomienda aprox. %d %% para esta grabación (imágenes con al menos el 80 %% de la nitidez máxima, sin ruido); ajustado: %.0f %%',
     'select per image region (default)': 'selección por región de la imagen (por defecto)',

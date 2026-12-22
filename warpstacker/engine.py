@@ -657,6 +657,42 @@ def _impact_crop(i):
 
 
 # ---- moons: mean images of time segments ----------------------------------------------------
+MOON_MIN_FRAMES = 30                # fewer selected frames: no moon search
+
+
+def _looks_like_planet(ref):
+    """Small bright object that does not touch the image border, dark sky around it."""
+    b = cv2.GaussianBlur(ref.astype(np.float32), (0, 0), 2.)
+    lo, hi = np.percentile(b, (1., 99.9))
+    lit = b > lo + 0.25 * (hi - lo)
+    border = np.concatenate([lit[0], lit[-1], lit[:, 0], lit[:, -1]])
+    return bool(hi > lo and lit.mean() < 0.3 and border.mean() < 0.01)
+
+
+def _ring_arms(rb, planet, r):
+    """Thin faint ring (Saturn nearly edge-on): narrow bright arms attached to the planet, below
+    the threshold of the planet mask. Structure on the ring was taken for moons (0.18.17).
+    rb = smoothed image without sky, planet = planet mask, r = planet radius (px of rb).
+    Returns the mask of the arms (uint8) or None."""
+    n, lab, _st, _c = cv2.connectedComponentsWithStats((rb > 0.03 * float(rb.max())).astype(np.uint8))
+    hit = lab[planet > 0]
+    if n < 2 or not hit.size or hit.max() == 0:
+        return None
+    body = (lab == np.bincount(hit[hit > 0]).argmax()).astype(np.uint8)
+    # opening: the planet with its glow stays, everything narrower than about the radius goes
+    k = max(int(round(0.5 * r)), 3) * 2 + 1
+    core = cv2.morphologyEx(body, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    rest = body & (core == 0)
+    n, lab, st, _c = cv2.connectedComponentsWithStats(rest)
+    arms = np.zeros_like(rest)
+    for j in range(1, n):
+        # long and narrow; a moon touching the glow of the limb is short
+        (_p, wh, _a) = cv2.minAreaRect(np.argwhere(lab == j).astype(np.float32))
+        if max(wh) > 0.5 * r and max(wh) > 2. * min(wh):
+            arms[lab == j] = 1
+    return arms if arms.any() else None
+
+
 def _segment_mean(indices):
     p = _G['p']
     shape = _G['half_shape']
@@ -812,10 +848,11 @@ def _stack_worker(slot, indices, counter, cancel):
                 vis = None
             mapx += dx
             mapy += dy
-            for (mx0, my0, R, tr, t_ref) in _G.get('moons') or ():
-                # moon at canvas position (mx0, my0) at reference time; in frame i it is
-                # displaced by tr(t_i) - tr(t_ref): sample there instead of following the flow
-                ddx, ddy = tr(_G['times'][i]) - tr(t_ref)
+            # moon at canvas position (mx0, my0) at reference time; in frame i it is displaced by
+            # tr(t_i) - tr(t_ref): sample there instead of following the flow
+            disks = [(mx0, my0, R) + tuple(tr(_G['times'][i]) - tr(t_ref))
+                     for (mx0, my0, R, tr, t_ref) in _G.get('moons') or ()]
+            for k, (mx0, my0, R, ddx, ddy) in enumerate(disks):
                 y0, y1 = max(int(my0 - R - 4), 0), min(int(my0 + R + 5), H)
                 x0, x1 = max(int(mx0 - R - 4), 0), min(int(mx0 + R + 5), W)
                 if y1 <= y0 or x1 <= x0:
@@ -823,6 +860,21 @@ def _stack_worker(slot, indices, counter, cancel):
                 gy, gx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
                 r = np.hypot(gx - mx0, gy - my0)
                 w = np.clip((R + 4 - r) / 4., 0, 1)
+                # disks reaching into this box: weighted mean of the motions. Every box gives the
+                # same values for shared pixels; before 0.18.16 the box of the next moon
+                # overwrote the disk of the previous one (hard straight edge)
+                near = [d for j, d in enumerate(disks) if j != k
+                        and abs(d[0] - mx0) < d[2] + R + 10 and abs(d[1] - my0) < d[2] + R + 10]
+                if near:
+                    sw, sx, sy = w.copy(), w * ddx, w * ddy
+                    for (mx1, my1, R1, dx1, dy1) in near:
+                        w1 = np.clip((R1 + 4 - np.hypot(gx - mx1, gy - my1)) / 4., 0, 1)
+                        sw += w1
+                        sx += w1 * dx1
+                        sy += w1 * dy1
+                        w = np.maximum(w, w1)
+                    sw = np.maximum(sw, 1e-6)
+                    ddx, ddy = sx / sw, sy / sw
                 mapx[y0:y1, x0:x1] = gx + dx + (1 - w) * fs * fxf[y0:y1, x0:x1] + w * ddx
                 mapy[y0:y1, x0:x1] = gy + dy + (1 - w) * fs * fyf[y0:y1, x0:x1] + w * ddy
             rot = _G.get('rot')
@@ -1054,6 +1106,7 @@ class Stacker:
         fmt = getattr(v, 'format', None) or getattr(getattr(v, 'parts', [None])[0], 'format', '')
         self.log(_('%s: %d frames, %dx%d%s') % (os.path.basename(self.path), N, W, H,
                                             (' (' + fmt + ')') if fmt else ''))
+        self.log(_('Mode: %s') % (_('Planet') if p.mode == 'planet' else _('Moon / surface')))
         from .video import read_sidecar, sidecar_text
         for vp in (v.parts if isinstance(v, MultiVideo) else [v]):
             st_ = sidecar_text(getattr(vp, 'path', self.path))
@@ -1419,11 +1472,21 @@ class Stacker:
 
         # moons (planet mode)
         _G['moons'] = None
-        if p.mode == 'planet' and p.track_moons and len(selected) >= 30:
+        if p.mode == 'planet' and p.track_moons and len(selected) >= MOON_MIN_FRAMES:
             try:
                 _G['moons'] = self._find_moons(ref, selected, ref_idx, hh, hw)
             except Exception as ex:          # never let this break the stack
                 self.log(_('Moons: search failed (%s), no tracking') % ex)
+        # never skip the search silently (Peter: "nothing in the log about the moons")
+        elif p.mode != 'planet':
+            if _looks_like_planet(ref):
+                self.log(_('Note: mode "Moon / surface" is set, but the recording looks like a planet. '
+                           'Moon search, moon tracking and derotation only work in mode "Planet".'))
+        elif not p.track_moons:
+            self.log(_('Moons: search switched off in the settings'))
+        else:
+            self.log(_('Moons: not searched, only %d frames selected (at least %d needed)')
+                     % (len(selected), MOON_MIN_FRAMES))
         self._check()
 
         # 5. stacking (optionally twice: 2nd pass against the warp corrected stack of pass 1)
@@ -1883,6 +1946,10 @@ class Stacker:
         pys, pxs = np.nonzero(planet)
         p_cx, p_cy = float(pxs.mean()) * 2, float(pys.mean()) * 2              # full res
         p_r = float(np.sqrt(planet.sum() / np.pi)) * 2                          # full res
+        arms = _ring_arms(rb, planet, p_r / 2)
+        if arms is not None:
+            planet = np.maximum(planet, arms)
+            self.log(_('Moons: the thin ring is left out of the search (moons in front of it are not tracked)'))
         planet_full = cv2.resize(planet, (planet.shape[1] * 2, planet.shape[0] * 2),
                                  interpolation=cv2.INTER_NEAREST)
         dist_planet = cv2.distanceTransform((planet_full == 0).astype(np.uint8), cv2.DIST_L2, 5)
