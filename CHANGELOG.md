@@ -1,5 +1,13 @@
 # Changelog
 
+## Documentation, 2026-12-24 (program unchanged, 0.18.17)
+- README and manuals (en/de/es): the statement "15-20 % more contrast than box stacking" is replaced
+  by a new test of the current version. It came from an early prototype and was not confirmed.
+  Jupiter 2026-12-06 064815, 1500 frames, best 50 %, against PlanetarySystemStacker 0.9.9 (40 px
+  boxes), even/odd split, green channel: 5-7 % more fine contrast, 6-9 % less fine noise.
+- Brought up to date: longitudes in the planet grid, 2x2 binning, moon search limits, missing
+  console options, two passes (no gain measured for the Moon), new screenshots and example log.
+
 ## 0.18.17
 - **Fix: parts of Saturn's thin ring were taken for moons** (Peter's Saturn 2025-10-31: most of the
   "moons" in the log lay on the ring). With the ring nearly edge-on it is too faint for the

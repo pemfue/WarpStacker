@@ -26,8 +26,9 @@ WarpStacker instead computes a **dense optical-flow field** (DIS) for every fram
 reference: every pixel gets its own sub-pixel shift. Global shift, derotation, camera rotation,
 moon tracking and the warp field are combined into **one** mapping, so each frame is
 interpolated exactly once. There are no box borders, no blending seams and no integer shifts.
-With identical post-processing this gave 15–20 % more contrast in the finest Jupiter details
-(1–2 px) than box stacking, with slightly less noise.
+In a test with a Jupiter video (1500 frames, best 50 %, WarpStacker 0.18.17 against
+PlanetarySystemStacker 0.9.9 with 40 px boxes) this gave 5–7 % more contrast in the finest details
+and 6–9 % less fine noise. The gain is therefore small and depends on the seeing and the recording.
 
 <p align="center">
   <img src="doc/screenshot_gui.png" alt="WarpStacker main window with a stacked Jupiter" width="800">
@@ -64,6 +65,8 @@ an orange arrow along the equator shows the direction of rotation (where the clo
   camera (meridian flip); for long series the reference time is taken from a middle video
 - Moons moving during long recordings are tracked
 - Atmospheric dispersion correction (red/blue against green, sub-pixel, no resampling blur)
+- Frames dimmed by thin clouds count less in the stack (weighting by light)
+- Optional **2x2 binning** for oversampled recordings
 - Optional second pass with the warp corrected stack as reference
 - Optional **impact flash check**: searches all frames of the aligned video for short
   point-like flashes on Jupiter / Saturn (planet mode) or on the night side of the Moon
@@ -115,6 +118,10 @@ Command line:
 | `--no-local`, `--tile N` | whole frames only (default: selection per image region), region size (default: automatic) |
 | `-c` | all videos as one recording (`--ref-all`: reference from all videos) |
 | `-2` | two passes |
+| `--bin2` | 2x2 binning (oversampled recordings), result half as large |
+| `--common-overlap` | keep only the area covered by all frames (like PSS) |
+| `--no-light-weight` | do not weight frames by their light |
+| `--raw-sharpness` | rank including the noise part (as before 0.18.7) |
 | `--derot off\|Jupiter\|Saturn\|Mars` | derotation (planet mode) |
 | `--axis`, `--sign auto\|right\|left`, `--tilt` | derotation geometry by hand |
 | `--bayer auto\|RGGB\|…\|Mono`, `--debayer` | colour (auto: Bayer pattern from the SER header / ASIAir file) |
@@ -123,7 +130,7 @@ Command line:
 | `--dark PATH`, `--dark-mode offset\|dark`, `--flat PATH` | calibration with dark / bias and flat (image, video or folder) |
 | `-o DIR`, `-p N`, `--lang en\|de\|es` | output folder, processes, language |
 
-Output: `<video>_warp_50.tif`; tags: `L` per region, `_2p` two passes, `_Nkombi` N videos
+Output: `<video>_warp_50.tif`; tags: `L` per region, `_2p` two passes, `_bin2` 2x2 binning, `_Nkombi` N videos
 combined, `_derot` (`R`/`L` direction given by hand), `_shift_` without warp.
 
 ## Camera raw series (DNG)
