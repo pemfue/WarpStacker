@@ -1,4 +1,4 @@
-# WarpStacker 0.18.17
+# WarpStacker 0.20.6
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -25,7 +25,10 @@ the box size and often done in whole pixels.
 WarpStacker instead computes a **dense optical-flow field** (DIS) for every frame against a
 reference: every pixel gets its own sub-pixel shift. Global shift, derotation, camera rotation,
 moon tracking and the warp field are combined into **one** mapping, so each frame is
-interpolated exactly once. There are no box borders, no blending seams and no integer shifts.
+interpolated exactly once. Mathematically this is the cleanest way, because every further
+interpolation would weaken fine details. Jupiter's moons and their shadows in front of the disk are
+corrected in the same run according to the ephemeris; no additional steps are needed, not even with
+several videos in a row. There are no box borders, no blending seams and no integer shifts.
 In a test with a Jupiter video (1500 frames, best 50 %, WarpStacker 0.18.17 against
 PlanetarySystemStacker 0.9.9 with 40 px boxes) this gave 5–7 % more contrast in the finest details
 and 6–9 % less fine noise. The gain is therefore small and depends on the seeing and the recording.
@@ -40,7 +43,10 @@ Jupiter turns once in less than ten hours, so its details move several pixels wi
 minutes. WarpStacker rotates every frame on a spheroid back to the time of the reference
 (polar axis from the belts, tilt towards Earth from a built-in ephemeris, direction found
 automatically). This allows recordings of many minutes, and whole series of videos, to be
-combined into one image. The detected planet outline, axis and grid are shown before stacking;
+combined into one image. The light on the disk (limb darkening, phase) does not rotate, so every
+frame gets the brightness of the reference time and the warp field follows the clouds only.
+If derotation is needed but switched off, a red warning appears in the log while
+stacking (estimated from the recording time and the radius of the planet in pixels). The detected planet outline, axis and grid are shown before stacking;
 an orange arrow along the equator shows the direction of rotation (where the clouds move):
 
 <p align="center">
@@ -60,10 +66,15 @@ an orange arrow along the equator shows the direction of rotation (where the clo
 - Global alignment by phase correlation over the whole field (large jumps caused by wind)
 - Warp field (DIS optical flow) at half resolution, smoothed
 - **Derotation** for Jupiter, Saturn and Mars: spheroid geometry, polar axis from the belts,
-  tilt towards Earth from a built-in ephemeris, automatic direction of rotation
+  tilt towards Earth from a built-in ephemeris, automatic direction of rotation; **red warning** if
+  a recording is too long for the size of the planet and derotation is switched off
 - **Combine several videos** (4 GB parts or a whole series) into one image, also with a rotated
   camera (meridian flip); for long series the reference time is taken from a middle video
-- Moons moving during long recordings are tracked
+- Moons moving during long recordings are tracked; **Galilean moons and their shadows in front of
+  Jupiter** follow their own ephemeris track (option "Track moons" and derotation "Jupiter")
+- **Combine RGB**: recordings through a red, green and blue filter are derotated to one common time and
+  combined to a colour image; moons and shadows in front of Jupiter are put at their place at this time
+  in all three colours, and the limb is matched in light, place and size to avoid colour fringes. The three single stacks are saved as well
 - Atmospheric dispersion correction (red/blue against green, sub-pixel, no resampling blur)
 - Frames dimmed by thin clouds count less in the stack (weighting by light)
 - Optional **2x2 binning** for oversampled recordings
@@ -108,6 +119,7 @@ Command line:
 
     python3 -m warpstacker --cli -m planet -s 50 --derot Jupiter video.avi
     python3 -m warpstacker --cli -m planet -c -l -s 50 -2 --derot Jupiter -o results/ *.avi
+    python3 -m warpstacker --cli -m planet --rgb --derot Jupiter jup_R.ser jup_G.ser jup_B.ser
     python3 -m warpstacker --cli -m surface -s 30 moon.ser
     python3 -m warpstacker --cli --help
 
@@ -117,6 +129,7 @@ Command line:
 | `-s 50` | best frames in percent |
 | `--no-local`, `--tile N` | whole frames only (default: selection per image region), region size (default: automatic) |
 | `-c` | all videos as one recording (`--ref-all`: reference from all videos) |
+| `--rgb` | combine RGB: one video (or more) each for red, green, blue; filter from the file name (`_R_`, `red`, ...), otherwise in this order |
 | `-2` | two passes |
 | `--bin2` | 2x2 binning (oversampled recordings), result half as large |
 | `--common-overlap` | keep only the area covered by all frames (like PSS) |
@@ -131,7 +144,7 @@ Command line:
 | `-o DIR`, `-p N`, `--lang en\|de\|es` | output folder, processes, language |
 
 Output: `<video>_warp_50.tif`; tags: `L` per region, `_2p` two passes, `_bin2` 2x2 binning, `_Nkombi` N videos
-combined, `_derot` (`R`/`L` direction given by hand), `_shift_` without warp.
+combined, `_RGB` / `_R`, `_G`, `_B` colour image / single stacks, `_derot` (`R`/`L` direction given by hand), `_shift_` without warp.
 
 ## Camera raw series (DNG)
 Image series from DSLR or mirrorless cameras (e.g. Canon RAW burst, converted to DNG with

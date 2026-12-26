@@ -421,12 +421,20 @@ class Worker(QtCore.QObject):
             self.job = (k + 1, len(self.jobs))
             try:
                 self.log.emit('WarpStacker %s — %s' % (__version__, ' + '.join(path) if isinstance(path, list) else path))
-                self.stacker = Stacker(path, params, progress=self.progress.emit,
-                                       log=self.log.emit, notify=self.note.emit)
+                cls = Stacker
+                if params.rgb:
+                    from .rgb import RgbStacker as cls
+                self.stacker = cls(path, params, progress=self.progress.emit,
+                                   log=self.log.emit, notify=self.note.emit)
+                if self.stop:
+                    raise Cancelled()
                 img = self.stacker.run()
                 out = output_name(path, params, outdir)
                 save_tiff16(out, img, self.stacker.video.bit_depth)
                 self.log.emit(_('Saved: %s') % out)
+                if params.rgb:
+                    for f in self.stacker.save(out, self.stacker.video.bit_depth):
+                        self.log.emit(_('Saved: %s') % f)
                 if self.stacker.info.get('impact'):
                     from .impact import save_report
                     try:
@@ -502,6 +510,8 @@ class MainWindow(QtWidgets.QMainWindow):
                                       'Replaces "Crop edges below". Planet mode never cuts the planet.'))
         self.overlap_all.toggled.connect(lambda on: self.coverage.setEnabled(not on))
         self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
+        self.moons.setToolTip(_('Moons outside the planet\'s disk, and with derotation "Jupiter" also moons and their\n'
+                                'shadows in front of the disk (ephemeris).'))
         self.impacts = QtWidgets.QCheckBox(_('Search for impact flashes'))
         self.impacts.setToolTip(_('Checks ALL frames for short point-like flashes: planet mode on '
                                   'Jupiter / Saturn, Moon mode on the night side (earthshine).\n'
@@ -527,6 +537,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tilt.setToolTip(_('Tilt of the polar axis towards Earth (planetocentric latitude of Earth).\n> 0: the upper pole in the image is tilted towards us.\nautomatic: amount from the built-in ephemeris (date from the\nfile name), which pole faces us is tested while stacking.'))
         self.combine = QtWidgets.QCheckBox(_('All videos as one recording (4 GB parts)'))
         self.combine.setToolTip(_('The videos are sorted by name and stacked together.\nThe reference comes from one video only (rotation).'))
+        self.rgb = QtWidgets.QCheckBox(_('Combine RGB (red, green, blue filter)'))
+        self.rgb.setToolTip(_('For recordings through three filters: every colour is stacked on its own, with\n'
+                              'derotation all three are rotated to the same time, the middle of the series.\n'
+                              'Saves the colour image and the three single stacks.\n'
+                              'Filter from the file name (R, G, B, red, green, blue), otherwise\n'
+                              'the order in the list: red, green, blue.'))
+        self.rgb_info = QtWidgets.QLabel()
+        self.rgb_info.setWordWrap(True)
+        self.rgb_info.hide()
+        self.rgb.toggled.connect(lambda on: self.combine.setEnabled(not on))
         self.bin2 = QtWidgets.QCheckBox(_('Binning 2x2 (oversampled recordings)'))
         self.bin2.setToolTip(_('Every 2x2 pixels become one pixel (mean), result half size.\nFor recordings finer than the optics can resolve, e.g. mono camera\nwith IR filter at long focal length: no detail lost, 4x faster, less noise.\nColour cameras: one colour pixel per Bayer cell.'))
         self.two_pass = QtWidgets.QCheckBox(_('Two passes (reference from the warp stack)'))
@@ -596,6 +616,8 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(_('Direction'), self.dsign)
         form.addRow(_('Tilt towards Earth'), self.tilt)
         form.addRow(self.combine)
+        form.addRow(self.rgb)
+        form.addRow(self.rgb_info)
         form.addRow(self.bin2)
         form.addRow(self.two_pass)
         form.addRow(self.overlap_all)
@@ -711,6 +733,7 @@ class MainWindow(QtWidgets.QMainWindow):
             wdg.currentIndexChanged.connect(lambda *_: self._frame_overlay())
         self.axis.valueChanged.connect(lambda *_: self._frame_overlay())
         self.tilt.valueChanged.connect(lambda *_: self._frame_overlay())
+        self.rgb.toggled.connect(lambda *_: self._show_filters())
 
     # ---- settings
     def load_settings(self):
@@ -728,6 +751,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lightw.setChecked(s.value('light_weight', 'true') in (True, 'true'))
         self.defects.setChecked(s.value('defects', 'true') in (True, 'true'))
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
+        self.rgb.setChecked(s.value('rgb', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
         self.overlap_all.setChecked(s.value('common_overlap', 'false') in (True, 'true'))
         self.coverage.setEnabled(not self.overlap_all.isChecked())
@@ -759,6 +783,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('light_weight', self.lightw.isChecked())
         s.setValue('defects', self.defects.isChecked())
         s.setValue('combine', self.combine.isChecked())
+        s.setValue('rgb', self.rgb.isChecked())
         s.setValue('adc', self.adc.isChecked())
         s.setValue('common_overlap', self.overlap_all.isChecked())
         s.setValue('moons', self.moons.isChecked())
@@ -789,6 +814,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
                       common_overlap=self.overlap_all.isChecked(), bin2=self.bin2.isChecked(),
+                      rgb=self.rgb.isChecked(),
                       track_moons=self.moons.isChecked(),
                       impact_check=self.impacts.isChecked(),
                       derotate=('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()],
@@ -993,6 +1019,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if odd and odd != getattr(self, '_odd_logged', None):
             self.log(_('Attention: frame size differs from the first video (%dx%d): %s - these videos cannot be stacked together.') % (ref + (', '.join(odd),)))
         self._odd_logged = odd
+        self._show_filters()
 
     def remove_file(self):
         r = self.files.currentRow()
@@ -1093,6 +1120,25 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception as ex:
             self.log(_('Planet geometry in the first frame cannot be determined: %s') % ex)
 
+    def _show_filters(self):
+        """Which video is red, green, blue (below "Combine RGB")."""
+        paths = self._paths()
+        if not self.rgb.isChecked() or not paths:
+            self.rgb_info.hide()
+            return
+        from . import rgb
+        try:
+            files, by_name = rgb.assign(paths)
+            text = '\n'.join('%s: %s' % (rgb.colour_name(c), ', '.join(os.path.basename(f) for f in files[c]))
+                             for c in rgb.COLOURS)
+            text += '\n' + (_('(from the file names)') if by_name else _('(from the order in the list)'))
+            self.rgb_info.setStyleSheet('')
+        except rgb.RgbError as ex:
+            text = str(ex)
+            self.rgb_info.setStyleSheet('color:#d00000')
+        self.rgb_info.setText(text)
+        self.rgb_info.show()
+
     # ---- run
     def log(self, s):
         col = log_colour(s)
@@ -1114,7 +1160,9 @@ class MainWindow(QtWidgets.QMainWindow):
         outdir = self.outdir.text().strip() or None
         paths = self._paths()
         self._stack_paths = list(paths)
-        if self.combine.isChecked() and len(paths) > 1:
+        if p.rgb:
+            jobs = [(paths, p, outdir)]
+        elif self.combine.isChecked() and len(paths) > 1:
             jobs = [(sorted(paths), p, outdir)]
         else:
             jobs = [(f, p, outdir) for f in paths]
@@ -1192,7 +1240,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.v_result.set_image(img)
         self.v_ref.set_image(ref)
         if info.get('derot_geom') is not None:
-            gref = info['derot_geom'].scaled(2.)       # reference is at half resolution
+            gref = info['derot_geom'].visible().scaled(2.)       # reference is at half resolution
             d = info.get('derotation', {})
             tl = d.get('tilt', 0.) or 0.
             sg = d.get('sign')

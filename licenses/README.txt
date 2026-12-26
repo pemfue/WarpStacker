@@ -43,6 +43,11 @@ with the GPL v3. Their licence texts are included here.
   NumPy             NumPy Developers             BSD 3-Clause (NumPy_BSD-3-Clause.txt)
                     https://numpy.org/
 
+  Astronomy Engine  Don Cross                    MIT (MIT_astronomy_engine.txt)
+                    only the series of the Galilean moons (theory L1.2, IMCCE) and
+                    their evaluation, contained in warpstacker/galilean.py
+                    https://github.com/cosinekitty/astronomy
+
   PyInstaller       PyInstaller Development Team GPL v2 with bootloader exception
                     (only the start program inside the ready-made programs;
                     the exception allows any licence for the packaged program)

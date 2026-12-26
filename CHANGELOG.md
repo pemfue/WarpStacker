@@ -1,5 +1,149 @@
 # Changelog
 
+## 0.20.6
+- **Loading many videos no longer hangs** (Peter: 54 AVIs, long wait without any sign of life). The check
+  "is derotation needed?" (0.18.22) and the one for moons in front of Jupiter (0.19.4) searched every AVI
+  completely as soon as it was added to the list, or an option was changed. Both notes above the "Stack"
+  button are removed; they still appear in the log while stacking, where the videos are read anyway.
+- All stacks are as in 0.20.5.
+
+## 0.20.5
+- **Combine RGB, Jupiter: colour fringe at the right limb** (seen by Peter in the RGB from his full videos with
+  0.20.2; the left limb was already good). Two causes: the brightness course was corrected only up to 70 degrees
+  longitude, not at the blurred edge itself; it is now measured ring by ring at the limb and just outside. And
+  the disk had a different size in the three colours because the seeing differed (red 0.9 px smaller in
+  radius than green, normal are 0.2 px); the limb of red and blue now gets the size that belongs to green.
+  Colour error against normal colour stacks, just outside the limb on the right: excerpts of 2026-12-17
+  R/G -4.7 -> -1.7 %, B/G +12.9 -> +3.5 %; 2026-12-06 R/G -14 -> +3 % (left limb there -2 -> +7 %).
+- The small comparison stack for the brightness course now uses the sharpest frames.
+- All other stacks are as in 0.20.4.
+
+## 0.20.4
+- Clearer log: the moon search outside the disk now says "Moons outside the planet's disk: none found" instead
+  of "Moons: none found" (Peter: confusing next to the moons and shadows found in front of Jupiter).
+  A moon that does not move is listed only once.
+
+## 0.20.2
+- **Combine RGB, Jupiter: no more reddish / bluish limb.** The light does not rotate with the clouds, and the
+  evening side darkens differently in every colour; the derotation used one common course. Every colour now
+  gets the brightness course of its own recording back, the clouds are rotated on the true (3 % larger)
+  outline, and the limb is aligned separately from the clouds. Peter's excerpts of 2026-12-17: colour error
+  near the limb (0.8 - 0.96 radii) on average 3.0 -> 1.1 %; clouds coincide as before.
+- **Combine RGB: no bright ring around a moon shadow** (seen in Peter's first RGB from full videos after
+  sharpening): the faint outer edge of the shadow was cut off, and the clouds filled in behind it did not fit
+  well. The shadow is now moved as a blurred disk with its whole edge, at the same place in all colours.
+- Combine RGB no longer stops with "Derotation of the ... recording failed" if a very short recording lies
+  exactly at the common time.
+- All other stacks are as in 0.20.1.
+
+## 0.20.1
+- **Moons and shadows in front of Jupiter are found more reliably:** the measured disk is a little too
+  small and shifted, because the evening side of the planet fades out dark. Io's shadow on 2026-12-17 was
+  therefore 5 px beside the calculated place, just outside the limit. The outline is now corrected for the
+  calculated tracks (phase angle from the ephemeris). Checked with three excerpts of Peter's videos:
+  5.0 -> 1.7 px. Derotation itself is unchanged.
+
+## 0.20.0
+- **New option "Combine RGB"** (Peter's wish; command line `--rgb`) for recordings through a red, green
+  and blue filter: every colour is stacked on its own and derotated to one common time, the middle of
+  the whole series; red and blue are then shifted onto green. Saved are the colour image (`_RGB`) and
+  the three coincident single stacks (`_R`, `_G`, `_B`). The filter is read from the file name,
+  otherwise the order in the list counts. Several videos per colour are possible. Colour cameras work as
+  well (only the channel of the filter is used), a mono camera without Bayer entry is recognised.
+- Axis, tilt and direction of rotation come from all three colours together: a single short video does
+  not show the direction.
+- Moons and shadows in front of (or beside) Jupiter are put at their place at the common time in every
+  colour; the clouds behind them are filled in from the two other colours.
+- Tested with three excerpts of 4 s from Peter's Jupiter of 2026-12-17 (06:20:58, 06:28:12, 06:38:11 UTC).
+- All other stacks are as in 0.19.5.
+
+## 0.19.5
+- **Faint ring around a shadow or moon in front of Jupiter removed** (Peter's 8-video stack of
+  2026-12-17, visible on the left after sharpening): the area that is separated from the clouds ended
+  too abruptly. It now fades out smoothly. Simulated with 8 videos, different seeing and uneven
+  brightness: ring gone, moons and shadows unchanged.
+
+## 0.19.4
+- **"Track moons" switches moons and shadows in front of Jupiter again** (Peter's wish: compare with
+  and without ephemeris; as in 0.19.0). If it is off although moons or shadows cross the disk
+  during the recording, an orange note above the "Stack" button and in the log names them.
+
+## 0.19.3
+- **Io is back** (Peter's 6-video Jupiter of 2026-12-17): since 0.19.1 a hardly visible moon close to
+  another moon or shadow was left uncorrected and got lost in the stack. It is now put at its place
+  again. The bright notch in Ganymede that was the reason for the rule does not come back with the
+  larger, better centred area of 0.19.2. Only a moon that touches another moon or shadow at the
+  reference time is still left as it is.
+
+## 0.19.2
+- **Two shadows in front of Jupiter at once:** the position offset is now taken from a shadow if there
+  is one, no longer from a moon near the limb, whose place is measured less reliably. In a simulated
+  short series (Io, Europa and both shadows, 2026-12-26 02:50-03:08 UTC) 0.19.1 left both shadows
+  uncorrected; error of Io's shadow now 23 -> 11, Europa's 18 -> 10 (brightness levels of 255).
+- The moon search beside the planet no longer stops when a single track cannot be calculated.
+
+## 0.19.1
+- **Moons and shadows in front of Jupiter are now corrected whenever derotation "Jupiter" is on.** In
+  0.19.0 this was skipped if "Track moons" was switched off (Peter's run of 2026-12-25). "Track moons"
+  now only concerns moons beside the planet.
+- A faint moon that passes close to another moon or shadow is no longer separated: it could leave a
+  bright notch in the neighbour. The area around a shadow is a little larger (weaker ring).
+- The log also says so if no moon and no shadow was in front of the disk.
+
+## 0.19.0
+- **Moons and moon shadows in front of Jupiter stay sharp with derotation** (Peter's 6-video Jupiter
+  of 2026-12-17: clouds sharp, Io's shadow stretched). They cross the disk at another speed than the
+  clouds. WarpStacker now calculates their tracks from a built-in ephemeris (theory L1.2, offline),
+  checks in the images that they are really there, and separates clouds and moon / shadow by least
+  squares; no frame is left out. The result shows them where they were at the reference time.
+  Works automatically with derotation "Jupiter" and "Track moons"; no new option.
+- Simulated 6 videos over 25 min: error of Io's shadow after sharpening 23 -> 5 brightness levels
+  (of 255) against a planet that stands still. Not corrected: a moon that is just at the limb at
+  the reference time. Wrong recording time (clock, time zone): note in the log, no correction.
+- Recordings without a transit are stacked as in 0.18.22.
+
+## 0.18.22
+- **Red warning if derotation is needed but switched off** (Peter's wish after a blurred stack of 6
+  Jupiter videos). WarpStacker estimates from the recording time and the radius of the planet in
+  pixels how far the details move, and warns above the "Stack" button and in the log, with the time
+  from which on the result gets blurred. Limits measured with simulated Jupiter videos (radius
+  116 px): one video 4 pixels (fine contrast along the belts 0.99-1.02 up to 3 min, 0.94 at 4 min,
+  0.90 at 6 min), several videos in one stack 2.5 pixels (start to start 1 / 2 / 3 / 4 min:
+  0.97 / 0.93 / 0.82 / 0.70). Planet from the file name; no warning for Moon, Sun, Venus etc.; orange
+  note if the name says nothing. The stacks themselves are bit-identical to 0.18.21.
+
+## 0.18.21
+- **Fix: onion rings at the limb of combined planet videos with derotation, the actual cause**
+  (Peter: unchanged in 0.18.20). The brightness adjustment before the warp field (0.18.19) used a
+  wide blur that carried brightness across the steep limb; the warp field then moved the limb
+  zone of every video a little differently. The adjustment now only acts in the inner part of the
+  disk. Reproduced with three videos made from Peter's single stacks of 2026-12-17 and his
+  sharpening: rings about half as strong as in 0.18.20 and weaker than in 0.18.18, fine contrast
+  along the belts unchanged.
+
+## 0.18.20
+- **Fix: onion rings at the limb of combined planet videos with derotation** (Peter's Jupiter
+  2026-12-17 with 0.18.19: one ring per video after sharpening). A point that lies nearer to the
+  limb in another video is darker there; rotated back, every video added its own brightness step
+  near the limb (up to 7 % of the disk brightness). Up to 0.18.18 the warp field hid most of it by
+  dragging the clouds. Now the shading of the disk (limb darkening, phase) is measured in the
+  reference and every derotated frame gets the light of the reference time. Jupiter 2026-12-06,
+  2 videos 7 min apart: deviation from the limb of the single video down to one fifth, fine
+  contrast along the belts unchanged (90 %).
+
+## 0.18.19
+- **Fix: combined planet videos with derotation were soft along the belts** (Peter's Jupiter
+  2026-12-17, 3 videos). The light on the disk (limb darkening, phase) does not rotate with the
+  clouds; after the derotation it was displaced against the reference, the warp field followed it
+  (1-3 px) and undid part of the derotation. The smooth brightness of a derotated frame is now taken
+  from the reference before the warp field is computed. Fine contrast along the belts against a
+  single video: Jupiter 2026-12-06, 2 videos 7 min apart, 64 % -> 89 % (the second video alone:
+  88 %). Stacks without derotation are bit-identical, single short videos practically unchanged.
+
+## 0.18.18
+- **The mode stands out in the log** (Peter): the line "Mode: ..." is bold, blue for "Planet" and
+  green for "Moon / surface" (window and terminal). Stacking is unchanged.
+
 ## Documentation, 2026-12-24 (program unchanged, 0.18.17)
 - README and manuals (en/de/es): the statement "15-20 % more contrast than box stacking" is replaced
   by a new test of the current version. It came from an early prototype and was not confirmed.

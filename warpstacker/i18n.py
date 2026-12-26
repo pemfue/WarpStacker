@@ -60,6 +60,14 @@ def _(text):
 
 
 DE = {
+    'WARNING: derotation is off! %s rotates by about %.0f pixels in %.1f min (radius %.0f px). Without derotation the result gets blurred from about %.1f min on.':
+        'WARNUNG: Die Derotation ist ausgeschaltet! %s dreht sich um etwa %.0f Pixel in %.1f min (Radius %.0f px). Ohne Derotation wird das Ergebnis ab etwa %.1f min unscharf.',
+    'Note: derotation is off. If this is Jupiter, it rotates by about %.0f pixels in %.1f min (radius %.0f px); more than %.1f min need derotation.':
+        'Hinweis: Die Derotation ist ausgeschaltet. Falls das Jupiter ist, dreht er sich um etwa %.0f Pixel in %.1f min (Radius %.0f px); ab %.1f min ist eine Derotation nötig.',
+    'Please set "Mode" to "Planet" and "Derotation" to "%s".':
+        'Bitte „Modus“ auf „Planet“ und „Derotation“ auf „%s“ stellen.',
+    'Please set "Derotation" to "%s".':
+        'Bitte „Derotation“ auf „%s“ stellen.',
     ' (+%d more)':
         ' (+%d weitere)',
     ' (first video only)':
@@ -160,6 +168,42 @@ DE = {
         'Derotation %s: Aufnahmedauer %.1f min (Zeit aus %s), Drehung %.1f°, Achse %.1f°%s, Radius %.0f px',
     'Derotation for Jupiter, Saturn and Mars (spheroid geometry, ephemeris, automatic direction)':
         'Derotation für Jupiter, Saturn und Mars (Kugelgeometrie, Ephemeride, Drehrichtung automatisch)',
+    'Note: in front of Jupiter\'s disk: %s. They get blurred, because "Track moons" is off.':
+        'Hinweis: vor Jupiters Scheibe: %s. Sie verwischen, weil „Monde nachführen“ aus ist.',
+    'Moons outside the planet\'s disk, and with derotation "Jupiter" also moons and their\nshadows in front of the disk (ephemeris).':
+        'Monde außerhalb der Planetenscheibe, bei Derotation „Jupiter“ auch Monde und ihre\nSchatten vor der Scheibe (Ephemeride).',
+    'Transits: no moon and no shadow in front of the disk during this recording':
+        'Durchgänge: während dieser Aufnahme kein Mond und kein Schatten vor der Scheibe',
+    'Transits: failed (%s), not corrected':
+        'Durchgänge: fehlgeschlagen (%s), keine Korrektur',
+    'Transits: no recording time found, moons and shadows in front of the disk are not corrected':
+        'Durchgänge: keine Aufnahmezeit gefunden, Monde und Schatten vor der Scheibe werden nicht korrigiert',
+    'Ganymede': 'Ganymed',
+    'Io': 'Io',
+    'Callisto': 'Kallisto',
+    'Europa': 'Europa',
+    'shadow of %s':
+        'Schatten von %s',
+    'Transits: in front of the disk according to the ephemeris: %s':
+        'Durchgänge: laut Ephemeride vor der Scheibe: %s',
+    'Transits: they move at most %.1f px relative to the clouds, no correction needed':
+        'Durchgänge: höchstens %.1f px Bewegung gegenüber den Wolken, keine Korrektur nötig',
+    'Moons in front of the disk':
+        'Monde vor der Scheibe',
+    'Note: none of them is visible at the calculated place, no correction. Please check the recording time (clock, time zone).':
+        'Hinweis: an der berechneten Stelle ist nichts davon zu sehen, keine Korrektur. Bitte die Aufnahmezeit prüfen (Uhr, Zeitzone).',
+    '  %s: moves only %.1f px relative to the clouds, no correction needed':
+        '  %s: nur %.1f px Bewegung gegenüber den Wolken, keine Korrektur nötig',
+    '  %s: found %.1f px beside the calculated place, moves %.1f px relative to the clouds':
+        '  %s: gefunden, %.1f px neben der berechneten Stelle, wandert %.1f px gegenüber den Wolken',
+    '  %s: not clearly visible, not corrected':
+        '  %s: nicht deutlich zu sehen, keine Korrektur',
+    '  %s: not clearly visible, calculated track used, moves %.1f px relative to the clouds':
+        '  %s: nicht deutlich zu sehen, berechnete Bahn verwendet, wandert %.1f px gegenüber den Wolken',
+    '  %s: at the limb at the reference time, not corrected':
+        '  %s: zur Referenzzeit am Planetenrand, keine Korrektur',
+    'Transits: clouds and spots are stacked separately, each along its own track (%.1f s)':
+        'Durchgänge: Wolken und Monde / Schatten werden getrennt gestackt, jeweils auf ihrer eigenen Bahn (%.1f s)',
     'Derotation prepared: %.1f s':
         'Derotation vorbereitet: %.1f s',
     'Derotation: %s pole in the image is tilted %.1f° towards us':
@@ -224,26 +268,26 @@ DE = {
         'Modus',
     'Moon / surface':
         'Mond / Oberfläche',
-    'Moon at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f':
-        'Mond bei x=%.0f y=%.0f: wandert %.1f px, S/R pro Einzelbild ca. %.1f',
-    'Moon at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed':
-        'Mond bei x=%.0f y=%.0f: keine messbare Bewegung (%.1f ± %.1f px), keine Nachführung nötig',
+    'Moon outside the planet\'s disk at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f':
+        'Mond außerhalb der Planetenscheibe bei x=%.0f y=%.0f: wandert %.1f px, S/R pro Einzelbild ca. %.1f',
+    'Moon outside the planet\'s disk at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed':
+        'Mond außerhalb der Planetenscheibe bei x=%.0f y=%.0f: keine messbare Bewegung (%.1f ± %.1f px), keine Nachführung nötig',
     'Moon tracking, hot/cold pixel removal, atmospheric dispersion correction':
         'Monde nachführen, Hot-/Cold-Pixel entfernen, atmosphärische Dispersion korrigieren',
-    'Moons: %d found and tracked (%.1f s)':
-        'Monde: %d gefunden und nachgeführt (%.1f s)',
-    'Moons: none found':
-        'Monde: keine gefunden',
-    'Moons: the thin ring is left out of the search (moons in front of it are not tracked)':
-        'Monde: der schmale Ring bleibt bei der Suche außen vor (Monde vor dem Ring werden nicht nachgeführt)',
-    'Moons: none to track':
-        'Monde: keine nachzuführen',
-    'Moons: object at x=%.0f y=%.0f too close to the planet, not tracked':
-        'Monde: Objekt bei x=%.0f y=%.0f zu nah am Planeten, nicht nachgeführt',
-    'Moons: search failed (%s), no tracking':
-        'Monde: Fehler bei der Suche (%s), keine Nachführung',
-    'Moons: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)':
-        'Monde: Spur bei x=%.0f y=%.0f verworfen (bewegt sich %.0f px, zu schnell)',
+    'Moons outside the planet\'s disk: %d found and tracked (%.1f s)':
+        'Monde außerhalb der Planetenscheibe: %d gefunden und nachgeführt (%.1f s)',
+    'Moons outside the planet\'s disk: none found':
+        'Monde außerhalb der Planetenscheibe: keine gefunden',
+    'Moons outside the planet\'s disk: the thin ring is left out of the search (moons in front of it are not tracked)':
+        'Monde außerhalb der Planetenscheibe: der schmale Ring bleibt bei der Suche außen vor (Monde vor dem Ring werden nicht nachgeführt)',
+    'Moons outside the planet\'s disk: none to track':
+        'Monde außerhalb der Planetenscheibe: keine nachzuführen',
+    'Moons outside the planet\'s disk: object at x=%.0f y=%.0f too close to the planet, not tracked':
+        'Monde außerhalb der Planetenscheibe: Objekt bei x=%.0f y=%.0f zu nah am Planeten, nicht nachgeführt',
+    'Moons outside the planet\'s disk: search failed (%s), no tracking':
+        'Monde außerhalb der Planetenscheibe: Fehler bei der Suche (%s), keine Nachführung',
+    'Moons outside the planet\'s disk: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)':
+        'Monde außerhalb der Planetenscheibe: Spur bei x=%.0f y=%.0f verworfen (bewegt sich %.0f px, zu schnell)',
     'No frames in the video':
         'Keine Bilder im Video',
     'No image data found in the AVI':
@@ -294,8 +338,8 @@ DE = {
         'SER-Zeitstempel',
     'Saved: %s':
         'Gespeichert: %s',
-    'Searching moons':
-        'Monde suchen',
+    'Searching moons outside the planet\'s disk':
+        'Monde außerhalb der Planetenscheibe suchen',
     'Select best frames per image region':
         'Beste Bilder pro Bildregion auswählen',
     'Sensor defects':
@@ -525,7 +569,7 @@ DE = {
     'Impact clip could not be written: %s': 'Impakt-Videoausschnitt konnte nicht geschrieben werden: %s',
     'Impact check: time curves and video clips: %s': 'Impakt-Prüfung: Zeitkurven und Videoausschnitte: %s',
     # 0.14.3
-    'Moons: %d found, none moves noticeably (no tracking needed)': 'Monde: %d gefunden, keiner bewegt sich merklich (keine Nachführung nötig)',
+    'Moons outside the planet\'s disk: %d found, none moves noticeably (no tracking needed)': 'Monde außerhalb der Planetenscheibe: %d gefunden, keiner bewegt sich merklich (keine Nachführung nötig)',
     # 0.15.0 automatic settings
     'Region size for the local selection: %d px (automatic)': 'Regionsgröße für die lokale Auswahl: %d px (automatisch)',
     'region size in px for --local (default: automatic)': 'Regionsgröße in px für --local (Standard: automatisch)',
@@ -582,8 +626,8 @@ DE = {
     'Note: mode "Moon / surface" is set, but the recording looks like a planet. Moon search, moon tracking and derotation only work in mode "Planet".': 'Hinweis: Modus „Mond / Oberfläche“ ist eingestellt, die Aufnahme sieht aber nach einem Planeten aus. Mondsuche, Nachführung der Monde und Derotation arbeiten nur im Modus „Planet“.',
     'Mode: %s': 'Modus: %s',
     'Moons: search switched off in the settings': 'Monde: Suche in den Einstellungen ausgeschaltet',
-    'Moons: not searched, only %d frames selected (at least %d needed)': 'Monde: nicht gesucht, nur %d Frames ausgewählt (mindestens %d nötig)',
-    'Moon at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Mond bei x=%.0f y=%.0f: Bewegung in dieser kurzen / unruhigen Aufnahme nicht messbar (%.1f ± %.1f px), nicht nachgeführt',
+    'Moons outside the planet\'s disk: not searched, only %d frames selected (at least %d needed)': 'Monde außerhalb der Planetenscheibe: nicht gesucht, nur %d Frames ausgewählt (mindestens %d nötig)',
+    'Moon outside the planet\'s disk at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Mond außerhalb der Planetenscheibe bei x=%.0f y=%.0f: Bewegung in dieser kurzen / unruhigen Aufnahme nicht messbar (%.1f ± %.1f px), nicht nachgeführt',
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Beste Bilder: etwa %d %% empfohlen für diese Aufnahme (Bilder mit mindestens 80 %% der Spitzenschärfe, ohne Rauschanteil); eingestellt: %.0f %%',
     'select per image region (default)': 'Auswahl pro Bildregion (Standard)',
     'select whole frames only (no selection per image region)': 'nur ganze Bilder auswählen (keine Auswahl pro Bildregion)',
@@ -620,9 +664,85 @@ DE = {
         'Schärfe (sortiert, helligkeitsnormiert, ohne Rauschanteil), gestackt: %s',
     'Ranking with noise-free, brightness independent sharpness, selection global or per image region':
         'Ranking mit rauschbereinigter, helligkeitsunabhängiger Schärfe, Auswahl global oder pro Bildregion',
+    'combine RGB: one video each through a red, green and blue filter (filter from the file name, otherwise in this order)':
+        'RGB zusammensetzen: je ein Video durch Rot-, Grün- und Blaufilter (Filter aus dem Dateinamen, sonst in dieser Reihenfolge)',
+    'Combine RGB (red, green, blue filter)':
+        'RGB zusammensetzen (Rot-, Grün-, Blaufilter)',
+    'For recordings through three filters: every colour is stacked on its own, with\nderotation all three are rotated to the same time, the middle of the series.\nSaves the colour image and the three single stacks.\nFilter from the file name (R, G, B, red, green, blue), otherwise\nthe order in the list: red, green, blue.':
+        'Für Aufnahmen durch drei Filter: Jede Farbe wird einzeln gestackt, mit Derotation\nwerden alle drei auf denselben Zeitpunkt gedreht, die Mitte der Serie.\nGespeichert werden das Farbbild und die drei einzelnen Stacks.\nFilter aus dem Dateinamen (R, G, B, rot, grün, blau), sonst\nReihenfolge in der Liste: Rot, Grün, Blau.',
+    '(from the file names)':
+        '(aus den Dateinamen)',
+    '(from the order in the list)':
+        '(nach der Reihenfolge in der Liste)',
+    'The filter is not clear for every video. With more than three videos every file name must contain the filter as a separate word, e.g. _R_, _G_, _B_ or red, green, blue.':
+        'Der Filter ist nicht bei jedem Video eindeutig. Bei mehr als drei Videos muss er in jedem Dateinamen als eigenes Wort stehen, z. B. _R_, _G_, _B_ oder rot, grün, blau.',
+    'red':
+        'Rot',
+    'green':
+        'Grün',
+    'blue':
+        'Blau',
+    'Combine RGB needs at least three videos: red, green and blue':
+        'RGB zusammensetzen braucht mindestens drei Videos: Rot, Grün und Blau',
+    'Combine RGB: %s':
+        'RGB zusammensetzen: %s',
+    '%s: colour camera, only its %s channel is used':
+        '%s: Farbkamera, nur der Kanal %s wird benutzt',
+    'Combine RGB with derotation needs the recording time of every video (settings file, file name or SER header).':
+        'RGB zusammensetzen mit Derotation braucht die Aufnahmezeit jedes Videos (Einstellungsdatei, Dateiname oder SER-Kopf).',
+    'Common time: %s UTC (middle of %.1f min); red %+.1f, green %+.1f, blue %+.1f min':
+        'Gemeinsamer Zeitpunkt: %s UTC (Mitte von %.1f min); Rot %+.1f, Grün %+.1f, Blau %+.1f min',
+    'The three recordings have no common field':
+        'Die drei Aufnahmen haben kein gemeinsames Bildfeld',
+    'Note: moons and shadows are not visible at the calculated place, they are not corrected. Please check the recording time (clock, time zone).':
+        'Hinweis: Monde und Schatten sind an der berechneten Stelle nicht zu sehen, sie werden nicht korrigiert. Bitte die Aufnahmezeit prüfen (Uhr, Zeitzone).',
+    'Moons and shadows: found %.1f px beside the calculated place':
+        'Monde und Schatten: %.1f px neben der berechneten Stelle gefunden',
+    'filters from the file names':
+        'Filter aus den Dateinamen',
+    'filters from the order in the list':
+        'Filter nach der Reihenfolge in der Liste',
+    '%s: mono camera (no Bayer pattern visible)':
+        '%s: Mono-Kamera (kein Bayer-Muster zu sehen)',
+    'The recordings lie too far apart: %.0f min from the common time, at most %.0f min. Please choose one red, green and blue series.':
+        'Die Aufnahmen liegen zu weit auseinander: %.0f min vom gemeinsamen Zeitpunkt, höchstens %.0f min. Bitte eine zusammengehörige Serie Rot, Grün, Blau wählen.',
+    'Polar axis: red %.1f°, green %.1f°, blue %.1f°, used %.1f°':
+        'Polachse: Rot %.1f°, Grün %.1f°, Blau %.1f°, verwendet %.1f°',
+    'Match of the colours after derotation: ':
+        'Übereinstimmung der Farben nach der Derotation: ',
+    'Note: moons outside the planet\'s disk moved between the colours, they appear once per colour.':
+        'Hinweis: Monde außerhalb der Planetenscheibe haben sich zwischen den Farben bewegt, sie erscheinen einmal je Farbe.',
+    '%s shifted onto green by %+.2f/%+.2f px (y/x)':
+        '%s um %+.2f/%+.2f px (y/x) auf Grün verschoben',
+    'Note: the measured places of moons and shadows do not fit together in the three colours (%.1f px), they are not corrected':
+        'Hinweis: Die gemessenen Orte der Monde und Schatten passen in den drei Farben nicht zusammen (%.1f px), sie werden nicht korrigiert',
+    'Derotation of the %s recording failed':
+        'Derotation der Aufnahme %s ist fehlgeschlagen',
+    '  %s: at the limb in one of the colours or at the common time, not corrected':
+        '  %s: in einer der Farben oder zum gemeinsamen Zeitpunkt am Rand, nicht korrigiert',
+    '  %s: not inside the field in every colour, not corrected':
+        '  %s: nicht in jeder Farbe im Bildfeld, nicht korrigiert',
+    '  %s: moves with the clouds, no correction needed':
+        '  %s: wandert mit den Wolken, keine Korrektur nötig',
+    '  %s: moved by %.1f / %.1f / %.1f px (red / green / blue) to its place at the common time':
+        '  %s: um %.1f / %.1f / %.1f px (Rot / Grün / Blau) an den Ort zum gemeinsamen Zeitpunkt gesetzt',
+    'Note: the %s image could not be aligned exactly with the green one':
+        'Hinweis: Das Bild %s ließ sich nicht genau auf das grüne ausrichten',
+    'clouds to the right':
+        'Wolken nach rechts',
+    'clouds to the left':
+        'Wolken nach links',
 }
 
 ES = {
+    'WARNING: derotation is off! %s rotates by about %.0f pixels in %.1f min (radius %.0f px). Without derotation the result gets blurred from about %.1f min on.':
+        'AVISO: ¡la derrotación está desactivada! %s gira unos %.0f píxeles en %.1f min (radio %.0f px). Sin derrotación el resultado sale borroso a partir de unos %.1f min.',
+    'Note: derotation is off. If this is Jupiter, it rotates by about %.0f pixels in %.1f min (radius %.0f px); more than %.1f min need derotation.':
+        'Nota: la derrotación está desactivada. Si es Júpiter, gira unos %.0f píxeles en %.1f min (radio %.0f px); a partir de %.1f min hace falta la derrotación.',
+    'Please set "Mode" to "Planet" and "Derotation" to "%s".':
+        'Ponga «Modo» en «Planeta» y «Derrotación» en «%s».',
+    'Please set "Derotation" to "%s".':
+        'Ponga «Derrotación» en «%s».',
     ' (+%d more)':
         ' (+%d más)',
     ' (first video only)':
@@ -725,6 +845,42 @@ ES = {
         'Derrotación %s: duración %.1f min (tiempo de %s), giro %.1f°, eje %.1f°%s, radio %.0f px',
     'Derotation for Jupiter, Saturn and Mars (spheroid geometry, ephemeris, automatic direction)':
         'Derrotación para Júpiter, Saturno y Marte (geometría esferoidal, efemérides, sentido automático)',
+    'Note: in front of Jupiter\'s disk: %s. They get blurred, because "Track moons" is off.':
+        'Nota: delante del disco de Júpiter: %s. Salen borrosos porque «Seguir lunas» está desactivado.',
+    'Moons outside the planet\'s disk, and with derotation "Jupiter" also moons and their\nshadows in front of the disk (ephemeris).':
+        'Lunas fuera del disco del planeta y, con la derrotación «Júpiter», también las lunas y sus\nsombras delante del disco (efemérides).',
+    'Transits: no moon and no shadow in front of the disk during this recording':
+        'Tránsitos: ninguna luna ni sombra delante del disco durante esta grabación',
+    'Transits: failed (%s), not corrected':
+        'Tránsitos: error (%s), sin corrección',
+    'Transits: no recording time found, moons and shadows in front of the disk are not corrected':
+        'Tránsitos: no se encontró la hora de grabación, las lunas y sombras delante del disco no se corrigen',
+    'Ganymede': 'Ganímedes',
+    'Io': 'Ío',
+    'Callisto': 'Calisto',
+    'Europa': 'Europa',
+    'shadow of %s':
+        'sombra de %s',
+    'Transits: in front of the disk according to the ephemeris: %s':
+        'Tránsitos: delante del disco según las efemérides: %s',
+    'Transits: they move at most %.1f px relative to the clouds, no correction needed':
+        'Tránsitos: se mueven como máximo %.1f px respecto a las nubes, no hace falta corrección',
+    'Moons in front of the disk':
+        'Lunas delante del disco',
+    'Note: none of them is visible at the calculated place, no correction. Please check the recording time (clock, time zone).':
+        'Nota: ninguna se ve en el lugar calculado, sin corrección. Compruebe la hora de grabación (reloj, zona horaria).',
+    '  %s: moves only %.1f px relative to the clouds, no correction needed':
+        '  %s: solo se mueve %.1f px respecto a las nubes, no hace falta corrección',
+    '  %s: found %.1f px beside the calculated place, moves %.1f px relative to the clouds':
+        '  %s: encontrada a %.1f px del lugar calculado, se mueve %.1f px respecto a las nubes',
+    '  %s: not clearly visible, not corrected':
+        '  %s: no se ve claramente, sin corrección',
+    '  %s: not clearly visible, calculated track used, moves %.1f px relative to the clouds':
+        '  %s: no se ve claramente, se usa la trayectoria calculada, se mueve %.1f px respecto a las nubes',
+    '  %s: at the limb at the reference time, not corrected':
+        '  %s: en el limbo en el momento de referencia, sin corrección',
+    'Transits: clouds and spots are stacked separately, each along its own track (%.1f s)':
+        'Tránsitos: las nubes y las lunas / sombras se apilan por separado, cada una en su trayectoria (%.1f s)',
     'Derotation prepared: %.1f s':
         'Derrotación preparada: %.1f s',
     'Derotation: %s pole in the image is tilted %.1f° towards us':
@@ -787,26 +943,26 @@ ES = {
         'Modo',
     'Moon / surface':
         'Luna / superficie',
-    'Moon at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f':
-        'Luna en x=%.0f y=%.0f: se mueve %.1f px, S/R por imagen aprox. %.1f',
-    'Moon at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed':
-        'Luna en x=%.0f y=%.0f: sin movimiento medible (%.1f ± %.1f px), no hace falta seguirla',
+    'Moon outside the planet\'s disk at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f':
+        'Luna fuera del disco del planeta en x=%.0f y=%.0f: se mueve %.1f px, S/R por imagen aprox. %.1f',
+    'Moon outside the planet\'s disk at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed':
+        'Luna fuera del disco del planeta en x=%.0f y=%.0f: sin movimiento medible (%.1f ± %.1f px), no hace falta seguirla',
     'Moon tracking, hot/cold pixel removal, atmospheric dispersion correction':
         'Seguimiento de lunas, eliminación de píxeles calientes/fríos, corrección de la dispersión atmosférica',
-    'Moons: %d found and tracked (%.1f s)':
-        'Lunas: %d encontradas y seguidas (%.1f s)',
-    'Moons: none found':
-        'Lunas: no se encontró ninguna',
-    'Moons: the thin ring is left out of the search (moons in front of it are not tracked)':
-        'Lunas: el anillo fino queda fuera de la búsqueda (las lunas delante del anillo no se siguen)',
-    'Moons: none to track':
-        'Lunas: ninguna que seguir',
-    'Moons: object at x=%.0f y=%.0f too close to the planet, not tracked':
-        'Lunas: objeto en x=%.0f y=%.0f demasiado cerca del planeta, no se sigue',
-    'Moons: search failed (%s), no tracking':
-        'Lunas: fallo en la búsqueda (%s), sin seguimiento',
-    'Moons: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)':
-        'Lunas: trayectoria en x=%.0f y=%.0f descartada (se mueve %.0f px, demasiado rápido)',
+    'Moons outside the planet\'s disk: %d found and tracked (%.1f s)':
+        'Lunas fuera del disco del planeta: %d encontradas y seguidas (%.1f s)',
+    'Moons outside the planet\'s disk: none found':
+        'Lunas fuera del disco del planeta: no se encontró ninguna',
+    'Moons outside the planet\'s disk: the thin ring is left out of the search (moons in front of it are not tracked)':
+        'Lunas fuera del disco del planeta: el anillo fino queda fuera de la búsqueda (las lunas delante del anillo no se siguen)',
+    'Moons outside the planet\'s disk: none to track':
+        'Lunas fuera del disco del planeta: ninguna que seguir',
+    'Moons outside the planet\'s disk: object at x=%.0f y=%.0f too close to the planet, not tracked':
+        'Lunas fuera del disco del planeta: objeto en x=%.0f y=%.0f demasiado cerca del planeta, no se sigue',
+    'Moons outside the planet\'s disk: search failed (%s), no tracking':
+        'Lunas fuera del disco del planeta: fallo en la búsqueda (%s), sin seguimiento',
+    'Moons outside the planet\'s disk: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)':
+        'Lunas fuera del disco del planeta: trayectoria en x=%.0f y=%.0f descartada (se mueve %.0f px, demasiado rápido)',
     'No frames in the video':
         'No hay imágenes en el vídeo',
     'No image data found in the AVI':
@@ -861,8 +1017,8 @@ ES = {
         'marcas de tiempo SER',
     'Saved: %s':
         'Guardado: %s',
-    'Searching moons':
-        'Buscando lunas',
+    'Searching moons outside the planet\'s disk':
+        'Buscando lunas fuera del disco del planeta',
     'Select best frames per image region':
         'Elegir las mejores imágenes por región',
     'Sensor defects':
@@ -1094,7 +1250,7 @@ ES = {
     'Impact clip could not be written: %s': 'No se pudo escribir el fragmento de vídeo del impacto: %s',
     'Impact check: time curves and video clips: %s': 'Búsqueda de impactos: curvas temporales y fragmentos de vídeo: %s',
     # 0.14.3
-    'Moons: %d found, none moves noticeably (no tracking needed)': 'Lunas: %d encontradas, ninguna se mueve apreciablemente (no hace falta seguirlas)',
+    'Moons outside the planet\'s disk: %d found, none moves noticeably (no tracking needed)': 'Lunas fuera del disco del planeta: %d encontradas, ninguna se mueve apreciablemente (no hace falta seguirlas)',
     # 0.15.0 automatic settings
     'Region size for the local selection: %d px (automatic)': 'Tamaño de región para la selección local: %d px (automático)',
     'region size in px for --local (default: automatic)': 'tamaño de región en px para --local (por defecto: automático)',
@@ -1151,8 +1307,8 @@ ES = {
     'Note: mode "Moon / surface" is set, but the recording looks like a planet. Moon search, moon tracking and derotation only work in mode "Planet".': 'Nota: está seleccionado el modo «Luna / superficie», pero la grabación parece un planeta. La búsqueda y el seguimiento de lunas y la derotación solo funcionan en el modo «Planeta».',
     'Mode: %s': 'Modo: %s',
     'Moons: search switched off in the settings': 'Lunas: búsqueda desactivada en los ajustes',
-    'Moons: not searched, only %d frames selected (at least %d needed)': 'Lunas: no se buscaron, solo %d fotogramas seleccionados (se necesitan al menos %d)',
-    'Moon at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Luna en x=%.0f y=%.0f: movimiento no medible en esta grabación corta / inestable (%.1f ± %.1f px), sin seguimiento',
+    'Moons outside the planet\'s disk: not searched, only %d frames selected (at least %d needed)': 'Lunas fuera del disco del planeta: no se buscaron, solo %d fotogramas seleccionados (se necesitan al menos %d)',
+    'Moon outside the planet\'s disk at x=%.0f y=%.0f: motion not measurable in this short / unsteady recording (%.1f ± %.1f px), not tracked': 'Luna fuera del disco del planeta en x=%.0f y=%.0f: movimiento no medible en esta grabación corta / inestable (%.1f ± %.1f px), sin seguimiento',
     'Best frames: about %d %% recommended for this recording (frames with at least 80 %% of the top sharpness, noise removed); set: %.0f %%': 'Mejores imágenes: se recomienda aprox. %d %% para esta grabación (imágenes con al menos el 80 %% de la nitidez máxima, sin ruido); ajustado: %.0f %%',
     'select per image region (default)': 'selección por región de la imagen (por defecto)',
     'select whole frames only (no selection per image region)': 'seleccionar solo imágenes completas (sin selección por región)',
@@ -1189,6 +1345,74 @@ ES = {
         'Nitidez (ordenada, normalizada al brillo, sin ruido), apiladas: %s',
     'Ranking with noise-free, brightness independent sharpness, selection global or per image region':
         'Clasificación por nitidez sin ruido e independiente del brillo, selección global o por región de la imagen',
+    'combine RGB: one video each through a red, green and blue filter (filter from the file name, otherwise in this order)':
+        'componer RGB: un vídeo con filtro rojo, otro verde y otro azul (filtro según el nombre del archivo; si no, en este orden)',
+    'Combine RGB (red, green, blue filter)':
+        'Componer RGB (filtros rojo, verde, azul)',
+    'For recordings through three filters: every colour is stacked on its own, with\nderotation all three are rotated to the same time, the middle of the series.\nSaves the colour image and the three single stacks.\nFilter from the file name (R, G, B, red, green, blue), otherwise\nthe order in the list: red, green, blue.':
+        'Para grabaciones con tres filtros: cada color se apila por separado; con derotación\nlos tres se giran al mismo instante, el centro de la serie.\nSe guardan la imagen en color y los tres apilados individuales.\nFiltro según el nombre del archivo (R, G, B, rojo, verde, azul); si no,\nel orden de la lista: rojo, verde, azul.',
+    '(from the file names)':
+        '(según los nombres de archivo)',
+    '(from the order in the list)':
+        '(según el orden de la lista)',
+    'The filter is not clear for every video. With more than three videos every file name must contain the filter as a separate word, e.g. _R_, _G_, _B_ or red, green, blue.':
+        'El filtro no está claro en todos los vídeos. Con más de tres vídeos, cada nombre de archivo debe contener el filtro como palabra separada, p. ej. _R_, _G_, _B_ o rojo, verde, azul.',
+    'red':
+        'rojo',
+    'green':
+        'verde',
+    'blue':
+        'azul',
+    'Combine RGB needs at least three videos: red, green and blue':
+        'Componer RGB necesita al menos tres vídeos: rojo, verde y azul',
+    'Combine RGB: %s':
+        'Componer RGB: %s',
+    '%s: colour camera, only its %s channel is used':
+        '%s: cámara de color, solo se usa el canal %s',
+    'Combine RGB with derotation needs the recording time of every video (settings file, file name or SER header).':
+        'Componer RGB con derotación necesita la hora de grabación de cada vídeo (archivo de ajustes, nombre del archivo o cabecera SER).',
+    'Common time: %s UTC (middle of %.1f min); red %+.1f, green %+.1f, blue %+.1f min':
+        'Instante común: %s UTC (centro de %.1f min); rojo %+.1f, verde %+.1f, azul %+.1f min',
+    'The three recordings have no common field':
+        'Las tres grabaciones no tienen un campo común',
+    'Note: moons and shadows are not visible at the calculated place, they are not corrected. Please check the recording time (clock, time zone).':
+        'Nota: las lunas y sombras no se ven en el lugar calculado, no se corrigen. Compruebe la hora de grabación (reloj, zona horaria).',
+    'Moons and shadows: found %.1f px beside the calculated place':
+        'Lunas y sombras: encontradas a %.1f px del lugar calculado',
+    'filters from the file names':
+        'filtros según los nombres de archivo',
+    'filters from the order in the list':
+        'filtros según el orden de la lista',
+    '%s: mono camera (no Bayer pattern visible)':
+        '%s: cámara mono (sin patrón Bayer visible)',
+    'The recordings lie too far apart: %.0f min from the common time, at most %.0f min. Please choose one red, green and blue series.':
+        'Las grabaciones están demasiado separadas: %.0f min del instante común, como máximo %.0f min. Elija una sola serie de rojo, verde y azul.',
+    'Polar axis: red %.1f°, green %.1f°, blue %.1f°, used %.1f°':
+        'Eje polar: rojo %.1f°, verde %.1f°, azul %.1f°, usado %.1f°',
+    'Match of the colours after derotation: ':
+        'Coincidencia de los colores tras la derotación: ',
+    'Note: moons outside the planet\'s disk moved between the colours, they appear once per colour.':
+        'Nota: las lunas fuera del disco del planeta se movieron entre los colores, aparecen una vez por color.',
+    '%s shifted onto green by %+.2f/%+.2f px (y/x)':
+        '%s desplazado %+.2f/%+.2f px (y/x) sobre el verde',
+    'Note: the measured places of moons and shadows do not fit together in the three colours (%.1f px), they are not corrected':
+        'Nota: las posiciones medidas de lunas y sombras no concuerdan en los tres colores (%.1f px), no se corrigen',
+    'Derotation of the %s recording failed':
+        'Falló la derotación de la grabación %s',
+    '  %s: at the limb in one of the colours or at the common time, not corrected':
+        '  %s: en el limbo en uno de los colores o en el instante común, no se corrige',
+    '  %s: not inside the field in every colour, not corrected':
+        '  %s: no está dentro del campo en todos los colores, no se corrige',
+    '  %s: moves with the clouds, no correction needed':
+        '  %s: se mueve con las nubes, no necesita corrección',
+    '  %s: moved by %.1f / %.1f / %.1f px (red / green / blue) to its place at the common time':
+        '  %s: movida %.1f / %.1f / %.1f px (rojo / verde / azul) a su lugar en el instante común',
+    'Note: the %s image could not be aligned exactly with the green one':
+        'Nota: la imagen %s no se pudo alinear con exactitud con la verde',
+    'clouds to the right':
+        'nubes hacia la derecha',
+    'clouds to the left':
+        'nubes hacia la izquierda',
 }
 
 TABLES = {'de': DE, 'es': ES}

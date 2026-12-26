@@ -48,6 +48,13 @@ FLIP_MIN_GAIN = 0.2       # ... and, for more than 90 degrees, this margin over 
 ROT_MIN_ANGLE = 1.0       # surface: smaller turns are left to the warp
 
 
+# derotation: brightness structures larger than this (sigma, fraction of the equatorial radius)
+# are taken from the reference before the flow is computed (shading does not rotate)
+DEROT_SHADE = 0.14
+# ... from nothing to fully between these cosines of the emission angle (r = 0.89 to 0.66)
+DEROT_SHADE_MU = (0.45, 0.75)
+
+
 class _Track:
     """Moon position (full res canvas px) as polynomial of the frame index."""
 
@@ -82,15 +89,26 @@ def _glow_model(img, cx, cy, r_in, arc=16.):
 
 LOG_RED = ('ERROR:', 'FEHLER:', 'WARNING:', 'WARNUNG:', 'AVISO:')
 LOG_ORANGE = ('Note:', 'Hinweis:', 'Nota:')
+LOG_ANSI = {'#d00000': 31, '#c06000': 33, '#2f7fd8': 34, '#1a9070': 36}     # GUI -> terminal colour
+
+
+def mode_line(mode):
+    """Log line with the mode ('planet' or surface)."""
+    return _('Mode: %s') % (_('Planet') if mode == 'planet' else _('Moon / surface'))
 
 
 def log_colour(line):
-    """Colour for a log line (GUI and terminal): errors / warnings red, notes orange, else None."""
+    """Colour for a log line (GUI and terminal): errors / warnings red, notes orange, the mode
+    blue (planet) or green (Moon / surface), else None."""
     t = line.lstrip()
     if t.startswith(LOG_RED):
         return '#d00000'
     if t.startswith(LOG_ORANGE):
         return '#c06000'
+    if t == mode_line('planet'):
+        return '#2f7fd8'
+    if t == mode_line('surface'):
+        return '#1a9070'
     return None
 
 
@@ -140,6 +158,10 @@ class Params:
         self.calib_dark = ''             # dark / bias: image, video or folder ('' = none)
         self.calib_flat = ''             # flat: image, video or folder ('' = none)
         self.calib_dark_mode = 'offset'  # 'offset': subtract the median only, 'dark': per pixel
+        self.rgb = False                 # one video per filter: R, G, B -> colour image (rgb.py)
+        self.ref_time = None             # derotation: fixed reference time in seconds after the
+                                         # first frame (may lie outside the recording), None = auto
+        self.prepare_only = False        # stop after the reference (rgb.py: common geometry)
         for k, v in kw.items():
             if not hasattr(self, k):
                 raise KeyError(k)
@@ -539,6 +561,41 @@ def _derot_geom(img, valid, geom, delta, vis, weighted):
     return out * wt, val * wt
 
 
+def _spot_field(sp, i, ox, oy, scale, box, images):
+    """Brightness change by the moons / shadows in front of the disk in the derotated frame i,
+    for the box (y0, y1, x0, x1) at the resolution full / scale. ox, oy: derotation offsets."""
+    from .transit import sample
+    y0, y1, x0, x1 = box
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    if ox is not None:
+        xx = xx + ox[y0:y1, x0:x1]
+        yy = yy + oy[y0:y1, x0:x1]
+    out = np.zeros(xx.shape, np.float32)
+    f = 2. / scale                                  # images: half resolution
+    for s, S in zip(sp['spots'], images):
+        if s.on[i]:
+            out += sample(S, (xx - s.P[i][0] / scale) / f, (yy - s.P[i][1] / scale) / f)
+    return out
+
+
+def _remove_spots(out, valid, i):
+    """Take the moons / shadows out of a derotated half res frame (image times weight)."""
+    sp = _G.get('spots')
+    if sp is None:
+        return out
+    geom, deltas = _G['derot']
+    h, w = out.shape
+    ox = oy = None
+    if float(deltas[i]) != 0.:
+        ox, oy = geom.scaled(2.).offsets((h, w), float(deltas[i]))
+    out = out.copy()
+    for (y0, y1, x0, x1), _js in sp['boxes']:
+        b = (y0 // 2, min((y1 + 1) // 2, h), x0 // 2, min((x1 + 1) // 2, w))
+        sl = (slice(b[0], b[1]), slice(b[2], b[3]))
+        out[sl] -= _spot_field(sp, i, ox, oy, 2., b, sp['half']) * valid[sl]
+    return out
+
+
 def _ref_frame(i):
     """Half-res mono of frame i in canvas coordinates, finely aligned to the coarse ref."""
     v, p = _G['video'], _G['p']
@@ -556,9 +613,9 @@ def _ref_frame(i):
         if abs(fy) < 8 and abs(fx) < 8:
             out, valid = _shift_image(m, d[0] / 2 + fy, d[1] / 2 + fx, shape)
             out, valid = _derot_half(out, valid, i)
-            return i, out, valid, (2 * fy, 2 * fx)
+            return i, _remove_spots(out, valid, i), valid, (2 * fy, 2 * fx)
     out, valid = _derot_half(out, valid, i)
-    return i, out, valid, (0., 0.)
+    return i, _remove_spots(out, valid, i), valid, (0., 0.)
 
 
 def _moon_frame(i):
@@ -693,6 +750,23 @@ def _ring_arms(rb, planet, r):
     return arms if arms.any() else None
 
 
+def _transit_mean(a):
+    """Mean image of the frames of one time bin: k, derotated image, weight, not derotated."""
+    k, indices = a
+    shape = _G['half_shape']
+    acc, wa, acc0, wa0 = (np.zeros(shape, np.float32) for _u in range(4))
+    for i in indices:
+        d = _G['shifts'][i]
+        m = _canon(_half_mono(_raw(i), _G['p'].bayer), i) * _G['gains'][i]
+        out, valid = _shift_image(m, d[0] / 2, d[1] / 2, shape)
+        acc0 += out
+        wa0 += valid
+        out, valid = _derot_half(out, valid, i)
+        acc += out
+        wa += valid
+    return k, acc / np.maximum(wa, 1e-3), wa, acc0 / np.maximum(wa0, 1e-3)
+
+
 def _segment_mean(indices):
     p = _G['p']
     shape = _G['half_shape']
@@ -771,6 +845,13 @@ def _to8(img, lo, hi):
     return np.clip(np.sqrt(x) * 255., 0, 255).astype(np.uint8)
 
 
+def _shade_gain(ref_shade, shade, mapx, mapy):
+    """Shading at the reference time / shading at the place where the frame is sampled."""
+    s = cv2.remap(shade, np.asarray(mapx, np.float32), np.asarray(mapy, np.float32),
+                  cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return np.clip(ref_shade / s, 0.5, 2.).astype(np.float32)
+
+
 def _stack_worker(slot, indices, counter, cancel):
     try:
         cv2.setNumThreads(1)
@@ -801,8 +882,24 @@ def _stack_worker(slot, indices, counter, cancel):
         fyf = np.empty((H, W), np.float32)
         colf = None
         warped = None
+        # shading of the disk at full and at flow resolution (derotation)
+        shade = shade_h = None
+        inner = 0.
+        if _G.get('derot') is not None and _G.get('shade') is not None:
+            from .derotation import shade_image
+            geom = _G['derot'][0]
+            vis = geom.visible()
+            shade = shade_image(_G['shade'], vis, (H, W))
+            inner = vis.scaled(fs).inner_weight((fh, fw), *DEROT_SHADE_MU)
+            shade_h = shade_image(_G['shade'], vis.scaled(fs), (fh, fw))
         wgrid = _G.get('wgrid')
         sm = p.flow_smooth / fs
+        # moons / shadows in front of the disk (0.19.0): the reference is free of them; every
+        # frame is compared with the reference plus the spots at their places in this frame, and
+        # the parts of the image they touch are also summed up per time bin (transit.py)
+        sp = _G.get('spots')
+        ref8_all = ref8
+        spa = _G['spot_acc'][slot] if sp is not None else None
         for i in indices:
             if cancel.is_set():
                 return
@@ -819,13 +916,37 @@ def _stack_worker(slot, indices, counter, cancel):
                 valid_h = cv2.resize(valid_h, (fw, fh), interpolation=cv2.INTER_AREA)
                 if not np.isscalar(wt_h):
                     wt_h = cv2.resize(wt_h, (fw, fh), interpolation=cv2.INTER_AREA)
+            delta = float(_G['derot'][1][i]) if _G.get('derot') is not None else 0.
+            if delta != 0. and shade_h is not None:
+                # light as at the reference time (see below), here at flow resolution
+                ox, oy = _G['derot'][0].scaled(fs).offsets((fh, fw), delta)
+                gy, gx = _grid(fh, fw)
+                mh = mh * _shade_gain(shade_h, shade_h, gx + ox, gy + oy)
+            if sp is not None:
+                if delta == 0. or shade_h is None:
+                    ox = oy = None
+                ref8 = ref8_all.copy()
+                for (y0, y1, x0, x1), _js in sp['boxes']:
+                    b = (y0 // fs, min(y1 // fs + 1, fh), x0 // fs, min(x1 // fs + 1, fw))
+                    sl = (slice(b[0], b[1]), slice(b[2], b[3]))
+                    part = _spot_field(sp, i, ox, oy, float(fs), b, sp['half'])
+                    ref8[sl] = _to8(_G['reff'][sl] + part, lo, hi)
+                ref8b = np.ascontiguousarray(ref8[by0:by1, bx0:bx1])
             m8 = _to8(cv2.GaussianBlur(mh, (0, 0), 0.6), lo, hi)
             m8 = np.where(valid_h > 0.99, m8, ref8)       # outside the frame: no flow
             if not np.isscalar(wt_h):
                 # derotation: parts hidden / grazing in this frame are blended smoothly into the
                 # reference (no flow there). A hard switch made false edges at the limb -> ring.
                 b = cv2.GaussianBlur(np.clip(3. * wt_h, 0., 1.).astype(np.float32), (0, 0), 1.5)
-                m8 = (b * m8 + (1. - b) * ref8 + 0.5).astype(np.uint8)
+                m8 = (b * m8 + (1. - b) * ref8).astype(np.float32)
+                # rest of the shading that _shade_gain leaves: the flow would follow it and undo
+                # part of the derotation (smear along the belts when several videos are combined)
+                # -> smooth brightness from the reference. Only in the inner part of the disk
+                # (0.18.21): at the limb the wide blur carries brightness across the steep edge,
+                # the flow moved the limb zone of every video differently = onion rings
+                sl = max(DEROT_SHADE * _G['derot'][0].re / fs, 2.)
+                m8 += inner * cv2.GaussianBlur(ref8.astype(np.float32) - m8, (0, 0), sl)
+                m8 = np.clip(m8 + 0.5, 0, 255).astype(np.uint8)
             if p.flow_preset != 'none':        # 'none': global shift only (for comparisons)
                 fl = dis.calc(ref8b, np.ascontiguousarray(m8[by0:by1, bx0:bx1]), None)
                 fx[by0:by1, bx0:bx1] = cv2.GaussianBlur(fl[..., 0], (0, 0), sm)
@@ -842,10 +963,18 @@ def _stack_worker(slot, indices, counter, cancel):
                 ddx = cv2.remap(ox, mapx, mapy, cv2.INTER_LINEAR)
                 ddy = cv2.remap(oy, mapx, mapy, cv2.INTER_LINEAR)
                 vis = cv2.remap(wt, mapx, mapy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                sh_ref = cv2.remap(shade, mapx, mapy, cv2.INTER_LINEAR,
+                                   borderMode=cv2.BORDER_REPLICATE) if shade is not None else None
                 mapx += ddx
                 mapy += ddy
+                # the light on the disk (limb darkening, phase) does not rotate with the clouds:
+                # a point nearer to the limb in this frame is darker there. Without this gain every
+                # video of a combined run added its own brightness step near the limb = one onion
+                # ring per video after sharpening (0.18.20)
+                sgain = _shade_gain(sh_ref, shade, mapx, mapy) if shade is not None else None
             else:
                 vis = None
+                sgain = None
             mapx += dx
             mapy += dy
             # moon at canvas position (mx0, my0) at reference time; in frame i it is displaced by
@@ -905,8 +1034,13 @@ def _stack_worker(slot, indices, counter, cancel):
             cv2.bitwise_and(valid, cv2.inRange(mapy, 1., fh_ - 2.001), dst=valid)
             if gain != 1.:
                 warped *= gain
+            if sgain is not None:
+                warped *= sgain[..., None] if warped.ndim == 3 else sgain
             lw = float(_G['lightw'][i]) if _G.get('lightw') is not None else 1.
+            wl = None
             if wgrid is None and vis is None:
+                if sp is not None:
+                    wl = (valid > 0) * np.float32(lw)
                 if lw != 1.:
                     warped *= lw
                 cv2.accumulate(warped, acc, mask=valid)
@@ -942,6 +1076,18 @@ def _stack_worker(slot, indices, counter, cancel):
                 else:
                     cv2.accumulateProduct(warped, wl, acc)
                 wacc += wl
+            if sp is not None:
+                if vis is None and wgrid is None:       # already multiplied by its weight
+                    prod = lambda a, w_: a
+                elif warped.ndim == 3:
+                    prod = lambda a, w_: a * w_[..., None]
+                else:
+                    prod = lambda a, w_: a * w_
+                k = int(sp['bin'][i])
+                for ((y0, y1, x0, x1), _js), (sa, sw_) in zip(sp['boxes'], spa):
+                    wb = wl[y0:y1, x0:x1]
+                    sa[k] += prod(warped[y0:y1, x0:x1], wb)
+                    sw_[k] += wb
             with counter.get_lock():
                 counter.value += 1
     except MemoryError:
@@ -1106,7 +1252,7 @@ class Stacker:
         fmt = getattr(v, 'format', None) or getattr(getattr(v, 'parts', [None])[0], 'format', '')
         self.log(_('%s: %d frames, %dx%d%s') % (os.path.basename(self.path), N, W, H,
                                             (' (' + fmt + ')') if fmt else ''))
-        self.log(_('Mode: %s') % (_('Planet') if p.mode == 'planet' else _('Moon / surface')))
+        self.log(mode_line(p.mode))
         from .video import read_sidecar, sidecar_text
         for vp in (v.parts if isinstance(v, MultiVideo) else [v]):
             st_ = sidecar_text(getattr(vp, 'path', self.path))
@@ -1439,6 +1585,10 @@ class Stacker:
         self.log(_('Reference from %d frames%s: %.1f s')
                  % (nref, ref_note, time.time() - t))
         self._check()
+        if p.prepare_only:
+            self.info['ref_idx'] = np.asarray(ref_idx)
+            _G.clear()
+            return ref
 
         # recording time of every frame (derotation, moons)
         times, how = frame_times(v)
@@ -1456,13 +1606,29 @@ class Stacker:
                 self.log(_('Impact check failed: %s') % ex)
         self._check()
         # derotation (planet mode)
-        _G['derot'] = None
+        _G['derot'] = _G['spots'] = None
         if p.mode == 'planet' and p.derotate in ('Jupiter', 'Saturn', 'Mars'):
             r2 = self._setup_derotation(ref, selected, ref_idx, hh, hw)
             if r2 is not None:
                 ref = r2
-            self.reference = ref
-            self.notify('reference', ref.copy())
+                # moons and shadows in front of the disk (Jupiter)
+                if p.derotate == 'Jupiter' and not p.track_moons:
+                    self._note_transits(times[np.asarray(selected)])
+                elif p.derotate == 'Jupiter' and p.ref_time is None:
+                    # (fixed reference time: rgb.py puts the spots in place, with all colours)
+                    try:
+                        r3 = self._setup_transits(selected, ref_idx, hh, hw)
+                        if r3 is not None:
+                            ref = r3
+                    except Cancelled:
+                        raise
+                    except Exception as ex:      # never let this break the stack
+                        _G['spots'] = None
+                        self.log(_('Transits: failed (%s), not corrected') % ex)
+            self.reference = self._with_spots(ref)
+            self.notify('reference', self.reference.copy())
+        else:
+            self._warn_rotation(ref, times[np.asarray(selected)])
         if self.info.get('impact'):
             try:
                 self._impact_extras(self.info['impact'], times)
@@ -1476,7 +1642,7 @@ class Stacker:
             try:
                 _G['moons'] = self._find_moons(ref, selected, ref_idx, hh, hw)
             except Exception as ex:          # never let this break the stack
-                self.log(_('Moons: search failed (%s), no tracking') % ex)
+                self.log(_('Moons outside the planet\'s disk: search failed (%s), no tracking') % ex)
         # never skip the search silently (Peter: "nothing in the log about the moons")
         elif p.mode != 'planet':
             if _looks_like_planet(ref):
@@ -1485,7 +1651,7 @@ class Stacker:
         elif not p.track_moons:
             self.log(_('Moons: search switched off in the settings'))
         else:
-            self.log(_('Moons: not searched, only %d frames selected (at least %d needed)')
+            self.log(_('Moons outside the planet\'s disk: not searched, only %d frames selected (at least %d needed)')
                      % (len(selected), MOON_MIN_FRAMES))
         self._check()
 
@@ -1501,11 +1667,18 @@ class Stacker:
                 cov = cv2.resize((wacc > 0).astype(np.float32)[:hh * 2, :hw * 2], (hw, hh),
                                  interpolation=cv2.INTER_AREA)
                 ref[cov < 0.99] = ref[cov >= 0.99].mean() if (cov >= 0.99).any() else 0
-                self.reference = ref
+                self.reference = ref.copy()
                 self.notify('reference', ref.copy())
+                for (y0, y1, x0, x1), c in clean or ():       # without the spots, see _stack_worker
+                    m_ = full.mean(2) if full.ndim == 3 else full.copy()
+                    m_[y0:y1, x0:x1] = c.mean(2) if c.ndim == 3 else c
+                    m_ = cv2.resize(m_[:hh * 2, :hw * 2], (hw, hh), interpolation=cv2.INTER_AREA)
+                    sl = (slice(y0 // 2, (y1 + 1) // 2), slice(x0 // 2, (x1 + 1) // 2))
+                    ref[sl] = m_[sl]
                 self.log(_('Pass 2: new reference from the warp corrected stack'))
             stage = _('Stacking') if passes == 1 else _('Stacking %d/2') % (k + 1)
             acc, wacc = self._stack(ref, selected, wgrid, H, W, hh, hw, stage)
+            clean = self._solve_spots(acc, wacc) if _G.get('spots') is not None else None
         img = acc / np.maximum(wacc, 1e-6)[..., None] if acc.ndim == 3 else \
             acc / np.maximum(wacc, 1e-6)
         keep = None
@@ -1778,13 +1951,43 @@ class Stacker:
             _G['rot'] = rot
             self.info['part_rotation'] = angles
 
+    def _warn_rotation(self, ref, t):
+        """Without derotation: red log line if the planet rotates too far during the recording."""
+        from . import rotcheck
+        planet = rotcheck.planet_from_name(self.path)
+        if planet == '' or (planet is None and self.p.mode != 'planet'):
+            return
+        try:
+            from .rectime import recording_start
+            re_px = rotcheck.radius(ref, planet or 'Jupiter', recording_start(self.path)[0])
+            txt = rotcheck.missing(self.path, float(np.ptp(t)), re_px, self.p.mode, self.p.derotate,
+                                   len(getattr(self.video, 'parts', [0])) > 1)
+        except Exception:                               # only a hint: never stop stacking
+            return
+        if txt:
+            self.log(txt)
+
+    def _note_transits(self, t):
+        """"Track moons" is off: orange log line if moons / shadows cross Jupiter's disk."""
+        from . import rotcheck
+        try:
+            from .rectime import recording_start
+            t0, _src, known = recording_start(self.path)
+            txt = rotcheck.transits(self.path, t0 + float(t.min() - _G['times'].min()) if known else None,
+                                    float(np.ptp(t)), _G['derot'][0].re, self.p.mode, self.p.derotate, False)
+        except Exception:                               # only a hint: never stop stacking
+            return
+        if txt:
+            self.log(txt)
+
     def _setup_derotation(self, ref, selected, ref_idx, hh, hw):
         from . import derotation
         from .video import start_time_from_name
         p = self.p
         t = time.time()
         times, how = _G['times'], self.times_info
-        t_ref = float(np.median(times[np.asarray(ref_idx)]))
+        t_own = float(np.median(times[np.asarray(ref_idx)]))
+        t_ref = t_own if p.ref_time is None else float(p.ref_time)
         self.log(_('Derotation: reference time %.1f min after start (recording %.1f min)')
                  % ((t_ref - times.min()) / 60., (times.max() - times.min()) / 60.))
         span = float(times.max() - times.min())
@@ -1807,12 +2010,13 @@ class Stacker:
         else:
             tilts = (float(p.derot_tilt),)
             self.log(_('Derotation: tilt of the axis towards Earth %+.1f° (given)') % p.derot_tilt)
-        self._cm = None
+        self._cm, t_abs_start = None, None
         # central meridian at the reference time (for the grid and for WinJUPOS etc.)
         try:
             from .rectime import recording_start
             t0, src, ok = recording_start(self.path)
             if ok:
+                t_abs_start = t0
                 t_cm = t0 + (t_ref - float(times.min()))
                 cm = derotation.central_meridian_text(p.derotate, t_cm)
                 self._cm = (cm, t_cm, derotation.central_meridian(p.derotate, t_cm)[0])
@@ -1827,7 +2031,7 @@ class Stacker:
         self.log(_('Derotation %s: recording time %.1f min (time from %s), rotation %.1f°, axis %.1f°%s, radius %.0f px')
                  % (p.derotate, span / 60., how, math.degrees(w * span), geom.axis_deg,
                     '' if p.derot_axis is None else _(' (given)'), geom.re))
-        if math.degrees(w * span) < 0.2:
+        if p.ref_time is None and math.degrees(w * span) < 0.2:
             self.log(_('Derotation: rotation too small, not needed'))
             return None
         # direction of rotation (depends on the optics: mirror images, camera angle) and which
@@ -1903,23 +2107,285 @@ class Stacker:
             self.log(_('Derotation: %s pole in the image is tilted %.1f° towards us')
                      % (_('upper') if tilt > 0 else _('lower'), abs(tilt)))
         geom = derotation.estimate(ref, p.derotate, p.derot_axis, tilt).scaled(0.5)
-        _G['derot'] = (geom, sign * w * (times - t_ref))
+        deltas = sign * w * (times - t_ref)
+        if p.ref_time is not None:
+            # all frames lie on one side of the reference time: visibility weights relative to
+            # the frame that is closest to it (otherwise almost no weight is left at the limb)
+            geom.base = float(deltas[int(np.argmin(np.abs(deltas)))])
+            if p.derotate == 'Jupiter' and t_abs_start is not None:
+                from .galilean import sun_angle
+                geom = derotation.true_disk(geom, sign, sun_angle(t_abs_start))
+        _G['derot'] = (geom, deltas)
         self.info['derot_geom'] = geom          # full res canvas coordinates
         self.info['derotation'] = dict(axis=geom.axis_deg, re=geom.re, sign=sign,
                                        direction=dir_word(sign), user=sign * img_s,
-                                       minutes=span / 60., tilt=tilt)
+                                       minutes=span / 60., tilt=tilt, t_own=t_own)
         if self._cm:
             self.info['derotation'].update(cm=self._cm[0], cm_time=self._cm[1], cm0=self._cm[2])
         self.notify('derotation', dict(self.info['derotation']))
         # reference again, now derotated
+        ref0 = ref
         _G.pop('coarse_ref', None)
         rr = self._pool_map(_ref_frame, list(ref_idx), _('Reference'), chunks=1)
         acc = sum(r[1] for r in rr)
         wa = sum(r[2] for r in rr)
         ref = acc / np.maximum(wa, 1e-3)
         ref[wa < 0.5] = ref[wa >= 0.5].mean() if (wa >= 0.5).any() else 0
+        if p.ref_time is None:
+            _G['shade'] = derotation.shade_table(ref, geom.scaled(2.))
+        else:
+            # the light on the disk comes from the image before the rotation; the rotated
+            # reference gets the light that belongs to the reference time
+            g2 = geom.scaled(2.)
+            _G['shade'] = derotation.shade_table(ref0, g2.visible())
+            d_own = sign * w * (t_own - t_ref)
+            if d_own:
+                sh = derotation.shade_image(_G['shade'], g2.visible(), ref.shape)
+                ox, oy = g2.offsets(ref.shape, d_own)
+                yy, xx = _grid(*ref.shape)
+                ref = ref * _shade_gain(sh, sh, xx + ox, yy + oy)
         self.log(_('Derotation prepared: %.1f s') % (time.time() - t))
         return ref
+
+    def _setup_transits(self, selected, ref_idx, hh, hw):
+        """Moons and moon shadows in front of Jupiter's disk (0.19.0, see transit.py): tracks from
+        the ephemeris, checked in the images; returns the reference without them, or None."""
+        from . import transit, derotation
+        from .galilean import sun_angle
+        from .rectime import recording_start
+        t = time.time()
+        times, sel = _G['times'], np.sort(np.asarray(selected))
+        geom, deltas = _G['derot']
+        t0, _src, known = recording_start(self.path)
+        if not known:
+            self.log(_('Transits: no recording time found, moons and shadows in front of the disk are not corrected'))
+            return None
+        sign = self.info['derotation']['sign']
+        disk = transit.Disk(geom, sign, sun_angle(t0))
+        ta, tb = float(times[sel].min()), float(times[sel].max())
+        t_ref = float(np.median(times[np.asarray(ref_idx)]))
+        # north end of the axis: from the tilt; both ends are tested in the image
+        B = derotation.sub_earth_latitude('Jupiter', t0)
+        if abs(B) >= 0.5 and geom.b:
+            prior, sure = (1 if geom.b * B > 0 else -1), True
+        else:                       # axis (almost) upright to us: assume an image that is not mirrored
+            ev, nv = transit.orientation(geom, sign, 1)
+            prior, sure = (1 if ev[0] * nv[1] - ev[1] * nv[0] < 0 else -1), False
+        tt = np.unique(np.concatenate([np.linspace(ta, tb, max(2, int((tb - ta) / 30.) + 2)), [t_ref]]))
+        found = transit.find(tt, t0 - float(times.min()), geom, sign, prior)
+        if not found:
+            self.log(_('Transits: no moon and no shadow in front of the disk during this recording'))
+            return None
+        names = lambda f: ', '.join(_(n) if k == 'moon' else _('shadow of %s') % _(n)
+                                    for n, k, *_r in f)
+        self.log(_('Transits: in front of the disk according to the ephemeris: %s') % names(found))
+
+        def make(north, off=None):
+            ev, nv = transit.orientation(geom, sign, north)
+            out = []
+            for k, (n, kind, r, xyz) in enumerate(found):
+                s = transit.Spot(n, kind, r * disk.re)
+                o = (0., 0.) if off is None else off[k]
+                s.P, s.on, s.edge = s.track(tt, xyz, times, disk, ev, nv, o)
+                pr, onr, edr = s.track(tt, xyz, np.array([t_ref]), disk, ev, nv, o)
+                s.P_ref, s.on_ref, s.edge_ref = pr[0], bool(onr[0]), bool(edr[0])
+                out.append(s)
+            return out
+
+        # motion relative to the clouds (px over the recording)
+        def motion(s):
+            k = sel[s.on[sel]]
+            if len(k) < 2:
+                return 0.
+            k = k[np.argsort(times[k])]
+            q = [transit.cloud_place(s.P[j], float(deltas[j]), geom, _G['canvas']) for j in (k[0], k[-1])]
+            return float(np.hypot(*(q[1] - q[0])))
+        _G['canvas'] = (2 * hh, 2 * hw)
+        spots = make(prior)
+        mot = [motion(s) for s in spots]
+        if max(mot) < transit.MIN_MOTION:
+            self.log(_('Transits: they move at most %.1f px relative to the clouds, no correction needed')
+                     % max(mot))
+            return None
+        # time bins: little motion within one bin
+        span = max(tb - ta, 1e-3)
+        nb = int(np.clip(math.ceil(max(mot) / transit.BIN_MOTION), 3, transit.MAX_BINS))
+        bins = np.clip(((times - ta) / span * nb).astype(int), 0, nb - 1)
+        used = np.unique(bins[sel])
+        lut = np.zeros(nb, int)
+        lut[used] = np.arange(len(used))
+        bins, nb = lut[bins], len(used)
+        if nb < 2:
+            return None
+        # mean images of the bins (best frames of each bin)
+        q = self.info['quality']
+        segs = []
+        for k in range(nb):
+            a = sel[bins[sel] == k]
+            segs.append(sorted(int(x) for x in a[np.argsort(-q[a])][:max(10, 600 // nb)]))
+        raw = self._pool_map(_transit_mean, list(enumerate(segs)), _('Moons in front of the disk'), chunks=1)
+        raw.sort(key=lambda r: r[0])
+        # are they where the ephemeris puts them?
+        gh = geom.scaled(2.)
+        search = max(0.05 * gh.re, 2.)
+        best, scores = None, []
+        for north in (prior, -prior):
+            res, score = [], 0.
+            for s in make(north):
+                ks = [k for k in range(nb) if s.on[segs[k]].all()]
+                z, ox, oy = transit.contrast([raw[k][3] for k in ks],
+                                             [s.P[segs[k]].mean(0) / 2. for k in ks],
+                                             s.r / 2., gh, search) if ks else (0., 0., 0.)
+                inside = max(abs(ox), abs(oy)) < 0.8 * search
+                dark = s.kind == 'shadow' or s.name in ('Ganymede', 'Callisto')
+                ok = inside and abs(z) >= 6. and (z < 0 or not dark)
+                res.append((ok, z, 2 * ox, 2 * oy))
+                score += abs(z) if ok else 0.
+            scores.append(score)
+            if best is None or score > 1.2 * best[0]:
+                best = (score, north, res)
+        score, north, res = best
+        if score <= 0.:
+            self.log(_('Note: none of them is visible at the calculated place, no correction. '
+                       'Please check the recording time (clock, time zone).'))
+            return None
+        sure = sure or max(scores) > 1.2 * min(scores)
+        # one common offset (geometry of the disk, clock) from the clearest spot: a faint moon next
+        # to another one would otherwise be mistaken for it
+        # (a shadow if there is one: the contrast of a moon near the limb is less certain)
+        top = max(((f[1] == 'shadow', abs(r[1]), r) for f, r in zip(found, res) if r[0]),
+                  key=lambda c: c[:2])[2]
+        res = [(r[0] and math.hypot(r[2] - top[2], r[3] - top[3]) <= max(2.5, 0.03 * geom.re),) + r[1:]
+               for r in res]
+        off = [top[2:]] * len(res)
+        # a faint moon that touches another spot at the reference time is left as it is: one covers
+        # the other there, the brightness changes do not add up
+        every = make(north, off)
+        close = [not r[0] and any(a.on_ref and b.on_ref and
+                                  math.hypot(*(a.P_ref - b.P_ref)) < a.r + b.r
+                                  for b in every if b is not a) for a, r in zip(every, res)]
+        for (n, kind, r, _x), m, (o_, z, ox, oy), cl in zip(found, mot, res, close):
+            nm = names([(n, kind)])
+            if m < transit.MIN_MOTION:
+                self.log(_('  %s: moves only %.1f px relative to the clouds, no correction needed') % (nm, m))
+            elif o_:
+                self.log(_('  %s: found %.1f px beside the calculated place, moves %.1f px relative to the clouds')
+                         % (nm, math.hypot(ox, oy), m))
+            elif not sure or cl:
+                self.log(_('  %s: not clearly visible, not corrected') % nm)
+            else:
+                self.log(_('  %s: not clearly visible, calculated track used, moves %.1f px relative to the clouds')
+                         % (nm, m))
+        # a spot that keeps pace with the clouds stays in the cloud image
+        spots = [s for s, r, m, cl in zip(every, res, mot, close)
+                 if (r[0] or (sure and not cl)) and m >= transit.MIN_MOTION]
+        # near or beyond the limb at the reference time: cannot be put back there
+        for s in spots:
+            if s.edge_ref:
+                self.log(_('  %s: at the limb at the reference time, not corrected') % names([(s.name, s.kind)]))
+        spots = [s for s in spots if not s.edge_ref and s.on[sel].any()]
+        if not spots:
+            return None
+        # radius of the area that belongs to a spot: its disk plus the blur of the image
+        radii = [s.r + max(0.13 * geom.re, 9.) for s in spots]
+        seg_t = [float(np.mean(times[s])) for s in segs]
+        rep = [int(s[int(np.argmin(np.abs(times[s] - m_)))]) for s, m_ in zip(segs, seg_t)]
+
+        def places(s):
+            return np.array([transit.cloud_place(s.P[i], float(deltas[i]), geom, _G['canvas'])
+                             for i in rep if s.on[i] or s.edge[i]] + ([s.P_ref] if s.on_ref else []))
+        bx = transit.boxes(spots, None, places, radii, _G['canvas'])
+        sp = dict(spots=spots, radii=radii, boxes=bx, bin=bins, nbins=nb, rep=rep, t_ref=t_ref)
+        # first separation at half resolution: spots for the reference and the flow
+        half = [None] * len(spots)
+        I = np.stack([r[1] for r in raw])
+        W = np.stack([r[2] for r in raw])
+        for (y0, y1, x0, x1), js in bx:
+            b = (y0 // 2, min((y1 + 1) // 2, hh), x0 // 2, min((x1 + 1) // 2, hw))
+            _c, S = self._separate(sp, js, I[:, b[0]:b[1], b[2]:b[3]], W[:, b[0]:b[1], b[2]:b[3]], b, 2.)
+            for j, s_ in zip(js, S):
+                half[j] = s_
+        sp['half'] = half
+        _G['spots'] = sp
+        # reference again, now without the spots
+        _G.pop('coarse_ref', None)
+        rr = self._pool_map(_ref_frame, list(ref_idx), _('Reference'), chunks=1)
+        acc = sum(r[1] for r in rr)
+        wa = sum(r[2] for r in rr)
+        ref = acc / np.maximum(wa, 1e-3)
+        ref[wa < 0.5] = ref[wa >= 0.5].mean() if (wa >= 0.5).any() else 0
+        self.info['transits'] = [(s.name, s.kind, float(s.P_ref[0]), float(s.P_ref[1]), s.on_ref)
+                                 for s in spots]
+        self.log(_('Transits: clouds and spots are stacked separately, each along its own track (%.1f s)')
+                 % (time.time() - t))
+        return ref
+
+    def _separate(self, sp, js, I, W, box, scale):
+        """transit.separate for the spots js in one box at the resolution full / scale."""
+        from . import transit
+        geom, deltas = _G['derot']
+        g = geom.scaled(scale)
+        shape = tuple(int(n / scale) for n in _G['canvas'])
+        y0, y1, x0, x1 = box
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        places = [[] for _j in js]
+        W = np.array(W, np.float32)
+        for k in range(len(I)):
+            i = sp['rep'][k]
+            ax, ay = xx, yy
+            if float(deltas[i]) != 0.:
+                ox, oy = g.offsets(shape, float(deltas[i]))
+                ax, ay = xx + ox[y0:y1, x0:x1], yy + oy[y0:y1, x0:x1]
+            for n, j in enumerate(js):
+                s = sp['spots'][j]
+                dx, dy = ax - s.P[i][0] / scale, ay - s.P[i][1] / scale
+                places[n].append((dx, dy) if s.on[i] else None)
+                if s.edge[i]:                    # crossing the limb: these pixels do not count
+                    f = np.clip(2.5 * (np.hypot(dx, dy) * scale / sp['radii'][j] - 0.8), 0., 1.)
+                    W[k] *= 1e-3 + 0.999 * f * f * (3. - 2. * f)
+        radii = [sp['radii'][j] / scale for j in js]
+        if I.ndim == 3:
+            return transit.separate(I, W, places, radii)
+        r = [transit.separate(I[..., c], W, places, radii) for c in range(I.shape[3])]
+        return np.stack([a[0] for a in r], -1), \
+            [np.stack([a[1][n] for a in r], -1) for n in range(len(js))]
+
+    def _with_spots(self, ref):
+        """Reference for the display: the spots at their places at the reference time."""
+        sp = _G.get('spots')
+        if sp is None:
+            return ref
+        from .transit import sample
+        yy, xx = np.mgrid[0:ref.shape[0], 0:ref.shape[1]].astype(np.float32)
+        out = ref.copy()
+        for s, S in zip(sp['spots'], sp['half']):
+            if s.on_ref:
+                out += sample(S, xx - s.P_ref[0] / 2., yy - s.P_ref[1] / 2.)
+        return out
+
+    def _solve_spots(self, acc, wacc):
+        """Separate clouds and spots in the bin sums of the stacking and put clouds + spot at the
+        reference time into the sums (in place). Returns [(box, clouds without spots)]."""
+        from . import transit
+        sp = _G['spots']
+        out = []
+        for n, (box, js) in enumerate(sp['boxes']):
+            y0, y1, x0, x1 = box
+            sa = sum(a[n][0] for a in _G['spot_acc'])
+            sw = sum(a[n][1] for a in _G['spot_acc'])
+            I = sa / np.maximum(sw, 1e-6)[(...,) + (None,) * (sa.ndim - 3)]
+            C, S = self._separate(sp, js, I, sw, box, 1.)
+            img = C.copy()
+            yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+            for j, s_ in zip(js, S):
+                s = sp['spots'][j]
+                if s.on_ref:
+                    img += transit.sample(s_, xx - s.P_ref[0], yy - s.P_ref[1])
+            w = wacc[y0:y1, x0:x1]
+            acc[y0:y1, x0:x1] = img * (w[..., None] if img.ndim == 3 else w)
+            out.append((box, C))
+        _G['spot_acc'] = None
+        return out
 
     def _find_moons(self, ref, selected, ref_idx, hh, hw):
         """Moons = point-like sources outside the planet. Their track (position over time) is
@@ -1931,7 +2397,7 @@ class Stacker:
         # motion error comes out huge and a bright moon of a short clip was reported as 'none')
         K = int(np.clip(len(sel) // 15, 3, 12))
         segs = [list(a) for a in np.array_split(sel, K)]
-        res = self._pool_map(_segment_mean, segs, _('Searching moons'), chunks=1)
+        res = self._pool_map(_segment_mean, segs, _('Searching moons outside the planet\'s disk'), chunks=1)
         res.sort(key=lambda r: r[1])
         shifts = _G['shifts']
         seg_shift = np.array([shifts[sg].mean(0) for sg in segs])      # (dy, dx) per segment
@@ -1949,7 +2415,7 @@ class Stacker:
         arms = _ring_arms(rb, planet, p_r / 2)
         if arms is not None:
             planet = np.maximum(planet, arms)
-            self.log(_('Moons: the thin ring is left out of the search (moons in front of it are not tracked)'))
+            self.log(_('Moons outside the planet\'s disk: the thin ring is left out of the search (moons in front of it are not tracked)'))
         planet_full = cv2.resize(planet, (planet.shape[1] * 2, planet.shape[0] * 2),
                                  interpolation=cv2.INTER_NEAREST)
         dist_planet = cv2.distanceTransform((planet_full == 0).astype(np.uint8), cv2.DIST_L2, 5)
@@ -1999,14 +2465,14 @@ class Stacker:
             cands.append((float(xs[k]), float(ys[k]), float(hs[ys[k], xs[k]] / ns[ys[k], xs[k]]),
                           int(st[j, 4])))
         if not cands:
-            self.log(_('Moons: none found'))
+            self.log(_('Moons outside the planet\'s disk: none found'))
             return None
         # 2. follow every candidate through the segments (search window = plausible motion)
         seg_hp = [highpass(r[0] - glow) for r in res]
         seg_ns = [noise_map(h) for h in seg_hp]
         rs = int(math.ceil(3 + 1.5 * (p_r / 2) * span / 3600.))      # half res px
         moons = []
-        n_static = 0
+        n_static, static = 0, []
         t_ref = float(np.median(times[np.asarray(ref_idx)]))
         for cx0, cy0, snr0, area0 in sorted(cands, key=lambda c: -c[2]):
             pts = []
@@ -2018,7 +2484,7 @@ class Stacker:
                 yy_, xx_ = np.unravel_index(int(np.argmax(win)), win.shape)
                 py_, px_ = y0 + yy_, x0 + xx_
                 pk = float(h_[py_, px_] / n_[py_, px_])
-                if pk < 2.5:
+                if not pk >= 2.5:           # too weak (or not a number)
                     continue
                 # sub-pixel position: Gaussian weighted centroid, re-centred iteratively
                 # (a fixed box centroid is pulled to the pixel grid and shortens the track)
@@ -2064,7 +2530,9 @@ class Stacker:
             s_move = sres * span / math.sqrt(float(((tk - tk.mean()) ** 2).sum()) + 1e-9)
             # skip duplicates
             x_ref, y_ref = float(np.polyval(px, t_ref)), float(np.polyval(py, t_ref))
-            if any(np.hypot(x_ref - m[0], y_ref - m[1]) < 6 for m in moons):
+            if not (np.isfinite(x_ref) and np.isfinite(y_ref)):
+                continue                    # no usable track
+            if any(np.hypot(x_ref - m[0], y_ref - m[1]) < 6 for m in moons + static):
                 continue
             # radius of the corrected disk: from the blob size, but a moon is small compared
             # to the planet (Galilean moons < 4 % of Jupiter's radius, plus seeing)
@@ -2080,16 +2548,17 @@ class Stacker:
                 if s_move >= 0.5 and (float(np.median(pts[:, 4])) < 8. or dist_planet[iy, ix] < 16.):
                     continue                # weak or right at the limb: probably no moon
                 n_static += 1
+                static.append((x_ref, y_ref))
                 if s_move < 0.5:
-                    self.log(_('Moon at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed') % (x_ref, y_ref, move, s_move))
+                    self.log(_('Moon outside the planet\'s disk at x=%.0f y=%.0f: no measurable motion (%.1f ± %.1f px), no tracking needed') % (x_ref, y_ref, move, s_move))
                 else:
-                    self.log(_('Moon at x=%.0f y=%.0f: motion not measurable in this short / '
+                    self.log(_('Moon outside the planet\'s disk at x=%.0f y=%.0f: motion not measurable in this short / '
                                'unsteady recording (%.1f ± %.1f px), not tracked')
                              % (x_ref, y_ref, move, s_move))
                 continue                    # does not move (measurably): nothing to correct
             # plausible speed: moons move at most ~1 planet radius per hour relative to the planet
             if move > 1.5 * p_r * (t1_ - t0_) / 3600. + 1. + 3. * s_move:
-                self.log(_('Moons: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)')
+                self.log(_('Moons outside the planet\'s disk: track at x=%.0f y=%.0f rejected (moves %.0f px, too fast)')
                          % (x_ref, y_ref, move))
                 continue
             # the corrected disk must not reach the planet (it would copy planet pixels)
@@ -2097,7 +2566,7 @@ class Stacker:
             ix = int(np.clip(round(x_ref), 0, dist_planet.shape[1] - 1))
             gap = float(dist_planet[iy, ix]) - 2.
             if gap < 6.:
-                self.log(_('Moons: object at x=%.0f y=%.0f too close to the planet, not tracked')
+                self.log(_('Moons outside the planet\'s disk: object at x=%.0f y=%.0f too close to the planet, not tracked')
                          % (x_ref, y_ref))
                 continue
             R = min(R, gap - 4. - move)
@@ -2105,13 +2574,13 @@ class Stacker:
                 continue
             moons.append((x_ref, y_ref, R, _Track(px, py), t_ref, move, snr))
         for m in moons:
-            self.log(_('Moon at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f')
+            self.log(_('Moon outside the planet\'s disk at x=%.0f y=%.0f: moves %.1f px, S/N per frame about %.1f')
                      % (m[0], m[1], m[5], m[6]))
         if not moons:
-            self.log(_('Moons: %d found, none moves noticeably (no tracking needed)') % n_static
-                     if n_static else _('Moons: none found'))
+            self.log(_('Moons outside the planet\'s disk: %d found, none moves noticeably (no tracking needed)') % n_static
+                     if n_static else _('Moons outside the planet\'s disk: none found'))
             return None
-        self.log(_('Moons: %d found and tracked (%.1f s)') % (len(moons), time.time() - t))
+        self.log(_('Moons outside the planet\'s disk: %d found and tracked (%.1f s)') % (len(moons), time.time() - t))
         self.info['moons'] = [(m[0], m[1], m[5], m[6]) for m in moons]
         return [m[:5] for m in moons]
 
@@ -2126,7 +2595,8 @@ class Stacker:
         sub = fs // 2
         fh, fw = hh // sub, hw // sub
         reff = cv2.resize(ref, (fw, fh), interpolation=cv2.INTER_AREA) if sub > 1 else ref
-        ref8 = _to8(cv2.GaussianBlur(reff, (0, 0), 0.6), lo, hi)
+        reffb = cv2.GaussianBlur(reff, (0, 0), 0.6)
+        ref8 = _to8(reffb, lo, hi)
         # flow box (planet: object + margin; surface: everything)
         if p.mode == 'planet':
             rb = cv2.GaussianBlur(reff, (0, 0), 2.)
@@ -2156,7 +2626,13 @@ class Stacker:
             cnts = [_shared((H, W)) for _u in range(nproc)] \
                 if (wgrid is not None or _G.get('derot') is not None) else None
             _G.update(acc=accs, wacc=waccs, cnt=cnts, canvas_shape=(H, W), ref8=ref8,
-                      ref_range=(lo, hi), flow_box=box, wgrid=wgrid, flow_scale=fs)
+                      ref_range=(lo, hi), flow_box=box, wgrid=wgrid, flow_scale=fs, reff=reffb)
+            sp = _G.get('spots')
+            if sp is not None:
+                nb = sp['nbins']
+                _G['spot_acc'] = [[(_shared((nb, b[1] - b[0], b[3] - b[2]) + cshape[2:]),
+                                    _shared((nb, b[1] - b[0], b[3] - b[2])))
+                                   for b, _js in sp['boxes']] for _u in range(nproc)]
             parts = [sel[k::nproc] for k in range(nproc)]
             if self._fork:
                 ctx = mp.get_context('fork')
@@ -2236,7 +2712,7 @@ class Stacker:
         geom = self.info.get('derot_geom')
         d = self.info.get('derotation') or {}
         if geom is not None:
-            g = geom.scaled(2.)                   # half resolution canvas
+            g = geom.visible().scaled(2.)         # half resolution canvas
         else:                                     # derotation not needed (short recording)
             g = derotation.estimate(self.reference, self.p.derotate, self.p.derot_axis, 0.)
         sign = d.get('sign')

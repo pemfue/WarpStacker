@@ -6,17 +6,23 @@ import os
 import sys
 
 from .calibration import CalibrationError
-from .engine import Params, Stacker, VideoMismatch, log_colour, save_tiff16
+from .engine import Params, Stacker, VideoMismatch, LOG_ANSI, log_colour, save_tiff16
 from .i18n import _
 
 
 def output_name(path, p, outdir=None):
+    rgb = getattr(p, 'rgb', False) and isinstance(path, (list, tuple))
+    if rgb:
+        path = [min(path, key=lambda f: os.path.basename(os.path.normpath(f)))]     # the earliest one
     combined = isinstance(path, (list, tuple)) and len(path) > 1
     nvid = len(path) if combined else 1
     if isinstance(path, (list, tuple)):
         path = path[0]
     path = os.path.normpath(path)          # image folder 'a/b/' -> 'a/b'
     base = os.path.splitext(os.path.basename(path))[0]
+    if rgb:                             # colour image; the single colours get _R, _G, _B instead
+        from .rgb import strip_filter
+        base = strip_filter(base) + '_RGB'
     if combined:
         base += '_%dkombi' % nvid       # number of combined videos
     tag = '_warp_%g' % p.select_percent
@@ -61,6 +67,8 @@ def main(argv=None):
     a.add_argument('--no-warp', action='store_true', help=_('global shift only (comparison)'))
     a.add_argument('-c', '--combine', action='store_true',
                    help=_('all videos as one recording (e.g. 4 GB parts), sorted by name'))
+    a.add_argument('--rgb', action='store_true',
+                   help=_('combine RGB: one video each through a red, green and blue filter (filter from the file name, otherwise in this order)'))
     a.add_argument('--ref-all', action='store_true',
                    help=_('with --combine: reference from all videos (default: first video only, with derotation the video with the best image quality)'))
     a.add_argument('-2', '--two-pass', action='store_true',
@@ -95,7 +103,7 @@ def main(argv=None):
     a.add_argument('-o', '--outdir')
     a.add_argument('--lang', choices=['en', 'de', 'es'], help=_('language of the messages (default: system)'))
     o = a.parse_args(argv)
-    jobs = [sorted(o.video)] if o.combine else o.video
+    jobs = [o.video] if o.rgb else [sorted(o.video)] if o.combine else o.video
     for v in jobs:
         p = Params(mode=o.mode, select_percent=o.select, local_selection=not o.no_local, tile=o.tile,
                    bayer=o.bayer, debayer=o.debayer, processes=o.processes,
@@ -106,7 +114,7 @@ def main(argv=None):
                    derotate=o.derot, derot_axis=o.axis, derot_sign={'auto': 0, 'right': 1, 'left': -1, 'rechts': 1, 'links': -1}[o.sign],
                    derot_tilt=o.tilt, impact_check=o.impacts, impact_sigma=o.impact_sigma,
                    calib_dark=o.dark, calib_flat=o.flat, calib_dark_mode=o.dark_mode,
-                   light_weight=not o.no_light_weight, noise_free_rank=not o.raw_sharpness)
+                   light_weight=not o.no_light_weight, noise_free_rank=not o.raw_sharpness, rgb=o.rgb)
         last = {}
 
         def prog(stage, f):
@@ -119,10 +127,14 @@ def main(argv=None):
             col = log_colour(line) if f.isatty() else None
             if col is None:
                 print(line, file=f)
-            else:                                   # red / orange in the terminal
-                print('\033[1;%sm%s\033[0m' % ('31' if col == '#d00000' else '33', line), file=f)
-        s = Stacker(v, p, progress=prog, log=log)
+            else:                                   # coloured in the terminal
+                print('\033[1;%sm%s\033[0m' % (LOG_ANSI[col], line), file=f)
         try:
+            if o.rgb:
+                from .rgb import RgbStacker
+                s = RgbStacker(v, p, progress=prog, log=log)
+            else:
+                s = Stacker(v, p, progress=prog, log=log)
             img = s.run()
         except (CalibrationError, VideoMismatch) as ex:
             log((_('ERROR: %s\n%s') % (ex, '')).rstrip(), sys.stderr)
@@ -130,6 +142,9 @@ def main(argv=None):
         out = output_name(v, p, o.outdir)
         save_tiff16(out, img, s.video.bit_depth)
         print('->', out)
+        if o.rgb:
+            for f in s.save(out, s.video.bit_depth):
+                print('->', f)
         if s.info.get('impact'):
             from .impact import save_report
             try:

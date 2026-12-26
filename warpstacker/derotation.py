@@ -11,6 +11,7 @@ polar radius = extent of the disk along the axis, equatorial radius = polar radi
 A feature at longitude L at the reference time is at L + delta in a frame taken delta / omega
 later; the offset field tells where to sample the frame.
 """
+import copy
 import math
 
 import cv2
@@ -139,6 +140,8 @@ class Geometry:
 
     def __init__(self, cx, cy, re, rp, axis_deg, tilt_deg=0.):
         self.cx, self.cy, self.re, self.rp = cx, cy, re, rp
+        self.base = None            # rotation whose visibility weight counts as 1 (see offsets)
+        self.edge = None            # measured outline (cx, cy, re, ra) if it is not the true one
         self.axis_deg = axis_deg
         self.tilt_deg = tilt_deg
         a = math.radians(axis_deg)
@@ -153,8 +156,19 @@ class Geometry:
 
     def scaled(self, s):
         """Same geometry for an image with coordinates divided by s."""
-        return Geometry(self.cx / s, self.cy / s, self.re / s, self.rp / s, self.axis_deg,
-                        self.tilt_deg)
+        g = Geometry(self.cx / s, self.cy / s, self.re / s, self.rp / s, self.axis_deg,
+                     self.tilt_deg)
+        g.base = self.base
+        if self.edge is not None:
+            g.edge = tuple(v / s for v in self.edge)
+        return g
+
+    def visible(self):
+        """Geometry of the measured outline (for the shading, which ends at the visible limb)."""
+        if self.edge is None:
+            return self
+        cx, cy, re, ra = self.edge
+        return Geometry(cx, cy, re, self.rp * re / self.re, self.axis_deg, self.tilt_deg)
 
     def project(self, x, y, z):
         """Body coordinates (unit sphere, y = towards +a pole, z = towards observer at
@@ -179,7 +193,7 @@ class Geometry:
         per geometry and image size and kept (0.18.1: before, it was recomputed for every frame;
         the rotation itself is x2 = x cos d + z sin d, z2 = z cos d - x sin d)."""
         h, w = shape
-        key = (self.cx, self.cy, self.re, self.rp, self.axis_deg, self.tilt_deg, h, w)
+        key = (self.cx, self.cy, self.re, self.rp, self.axis_deg, self.tilt_deg, h, w, self.edge)
         pre = _PRE_CACHE.get(key)
         if pre is not None:
             return pre
@@ -216,7 +230,13 @@ class Geometry:
             mur = (self.rp * y * sb + self.re * z * cb) / self.re
             tp = 1.
             if self.TAPER > 0:
-                tp = np.clip(mur / self.TAPER, 0., 1.)
+                m = mur
+                if self.edge is not None:           # the visible limb must not move
+                    ex, ey, er, ea = self.edge
+                    p, q = xx - ex, yy - ey
+                    m = np.sqrt(np.maximum(1. - ((p * self.e[0] + q * self.e[1]) / er) ** 2
+                                           - ((p * self.a[0] + q * self.a[1]) / ea) ** 2, 0.))
+                tp = np.clip(m / self.TAPER, 0., 1.)
                 tp = tp * tp * (3. - 2. * tp)
             pre = dict(box=(y0, y1, x0, x1), u=u, v=v, x=x, y=y, z=z, inside=inside, tp=tp,
                        rxz=np.sqrt(x * x + z * z), zmin=-self.rp * y * sb / (self.re * cb),
@@ -228,7 +248,30 @@ class Geometry:
         _PRE_CACHE[key] = pre
         return pre
 
+    def inner_weight(self, shape, mu0, mu1):
+        """Weight map: 1 in the inner part of the disk, 0 from the zone near the limb outwards
+        (smooth between the cosines mu1 and mu0 of the emission angle)."""
+        w = np.zeros(shape, np.float32)
+        P = self._pre(shape)
+        if P['box'] is not None:
+            y0, y1, x0, x1 = P['box']
+            t = np.clip((P['mur0'] - mu0) / (mu1 - mu0), 0., 1.)
+            w[y0:y1, x0:x1] = np.where(P['inside'], t * t * (3. - 2. * t), 0.)
+        return w
+
     def offsets(self, shape, delta, weights=False):
+        """Offset field and weights, see _offsets. With `base` (reference time outside the
+        recording) the weights are relative to those of the rotation `base`."""
+        if not weights or self.base is None:
+            return self._offsets(shape, delta, weights)
+        P = self._pre(shape)
+        wb = P.get('wbase')
+        if wb is None or wb[0] != self.base:
+            wb = P['wbase'] = (self.base, self._offsets(shape, self.base, True)[2])
+        ox, oy, wt = self._offsets(shape, delta, True)
+        return ox, oy, np.minimum((wt + 1e-3) / (wb[1] + 1e-3), 1.)
+
+    def _offsets(self, shape, delta, weights=False):
         """Offset field (ox, oy) for a rotation by delta (radians): ref(x) ~ frame(x + o(x)).
         weights=True: also a weight map (1 outside the planet), 0 where the point seen at the
         reference time is hidden or seen at a grazing angle in the frame."""
@@ -349,6 +392,58 @@ def estimate(ref, planet, axis_deg=None, tilt_deg=0.):
     except Exception:
         pass
     return Geometry(cx, cy, re, re * (1. - f), axis_deg, tilt_deg)
+
+
+def true_disk(geom, sign, sun):
+    """Jupiter's true outline from the measured one (see transit.Disk). The measured one stays in
+    `edge`: the light and the visible limb, which do not rotate, belong to it."""
+    from .transit import Disk
+    t, g = Disk(geom, sign, sun), copy.copy(geom)
+    g.edge = (geom.cx, geom.cy, geom.re, geom.ra)
+    g.cx, g.cy, g.re, g.rp, g.ra = t.cx, t.cy, t.re, geom.rp * t.re / geom.re, t.ra
+    return g
+
+
+def shade_table(ref, geom):
+    """Shading of the disk (limb darkening, phase, blurred limb) as a function of longitude and
+    latitude, clouds and belts removed: brightness along every latitude relative to its middle,
+    smoothed strongly across the latitudes. ref: mono image, geom: Geometry in its coordinates.
+    The light stands still while the clouds rotate through it (0.18.20)."""
+    lon = np.radians(np.arange(-88., 88.1, 1.))
+    lat = np.radians(np.arange(-72., 72.1, 3.))
+    lo, la = np.meshgrid(lon, lat)
+    px, py, _z = geom.project(np.cos(la) * np.sin(lo), np.sin(la), np.cos(la) * np.cos(lo))
+    q = cv2.remap(ref.astype(np.float32), px.astype(np.float32), py.astype(np.float32),
+                  cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    mid = np.median(q[:, np.abs(lon) < math.radians(45.)], axis=1, keepdims=True)
+    q = q / np.maximum(mid, 1e-3 * float(q.max()) + 1e-6)
+    # median across 9 latitudes (27 deg): spots, moons and shadows do not count
+    k = np.pad(q, ((4, 4), (0, 0)), mode='edge')
+    q = np.median(np.stack([k[j:j + len(lat)] for j in range(9)]), axis=0)
+    q = q.astype(np.float32)
+    fine = cv2.GaussianBlur(q, (0, 0), sigmaX=1.5, sigmaY=4., borderType=cv2.BORDER_REPLICATE)
+    wide = cv2.GaussianBlur(q, (0, 0), sigmaX=9., sigmaY=4., borderType=cv2.BORDER_REPLICATE)
+    # inner part: only the broad course (rests of clouds would be printed into the image);
+    # towards the limb, where the light falls off steeply, the fine course
+    w = np.clip((np.abs(np.degrees(lon)) - 40.) / 25., 0., 1.)
+    w = (w * w * (3. - 2. * w)).astype(np.float32)
+    return w * fine + (1. - w) * wide
+
+
+def shade_image(table, geom, shape):
+    """shade_table drawn on the disk for an image of the given shape (1 outside)."""
+    out = np.ones(shape, np.float32)
+    P = geom._pre(shape)
+    if P['box'] is None:
+        return out
+    y0, y1, x0, x1 = P['box']
+    lon = np.degrees(np.arctan2(P['x'], P['z']))
+    lat = np.degrees(np.arcsin(np.clip(P['y'], -1., 1.)))
+    nl, nb = table.shape[1], table.shape[0]
+    s = cv2.remap(table, np.clip(lon + 88., 0, nl - 1).astype(np.float32),
+                  np.clip((lat + 72.) / 3., 0, nb - 1).astype(np.float32), cv2.INTER_LINEAR)
+    out[y0:y1, x0:x1] = np.maximum(s, 0.02)
+    return out
 
 
 def _limb_fit(b, cx, cy, re, g, margin=0.5):
