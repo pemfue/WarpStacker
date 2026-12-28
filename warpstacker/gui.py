@@ -6,6 +6,7 @@ import os
 import sys
 import time
 import traceback
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -429,7 +430,8 @@ class Worker(QtCore.QObject):
                 if self.stop:
                     raise Cancelled()
                 img = self.stacker.run()
-                out = output_name(path, params, outdir)
+                out = output_name(path, params, outdir, self.stacker.info.get('ref_video'),
+                                  self.stacker.info.get('ref_time'))
                 save_tiff16(out, img, self.stacker.video.bit_depth)
                 self.log.emit(_('Saved: %s') % out)
                 if params.rgb:
@@ -1050,6 +1052,7 @@ class MainWindow(QtWidgets.QMainWindow):
             from .engine import _debayer, resolve_bayer
             p.bayer = resolve_bayer(v, p.bayer, path)[0]
             img = _debayer(raw, p)
+            self._keep_first(path, raw, v)
             self.v_frame.set_image(img)
             self._frame_overlay(raw, p)
             self.tabs.setCurrentWidget(self.v_frame)
@@ -1061,6 +1064,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.log('--- %s ---\n%s' % st_)
         except Exception as ex:
             self.log(_('Cannot open video: %s') % ex)
+
+    def _keep_first(self, path, raw, v):
+        """Remember the first frame (and what resolve_bayer needs, not the whole video)."""
+        self._first = (path, os.path.getmtime(path), raw,
+                       SimpleNamespace(header_bayer=getattr(v, 'header_bayer', None),
+                                       color=getattr(v, 'color', False)))
 
     def _frame_overlay(self, raw=None, p=None):
         """With derotation: show the detected planet geometry on the first frame."""
@@ -1075,8 +1084,16 @@ class MainWindow(QtWidgets.QMainWindow):
                 if row < 0:
                     return
                 vpath = self.files.item(row).data(USER_ROLE)
-                vid = open_video(vpath)
-                raw = vid.frame(0)
+                # Called during stacking too (direction of rotation found): the frame already
+                # shown is kept, because opening a large AVI again reads through the whole file
+                # and the window stands still meanwhile.
+                first = getattr(self, '_first', None)
+                if first and first[:2] == (vpath, os.path.getmtime(vpath)):
+                    raw, vid = first[2:]
+                else:
+                    vid = open_video(vpath)
+                    raw = vid.frame(0)
+                    self._keep_first(vpath, raw, vid)
                 from .engine import resolve_bayer
                 p.bayer = resolve_bayer(vid, p.bayer, vpath)[0]
             from .engine import _half_mono
@@ -1189,6 +1206,15 @@ class MainWindow(QtWidgets.QMainWindow):
         k, n = self.worker.job if self.worker is not None else (1, 1)
         self.stage.setText('%s  %d %%   (Stack %d/%d)' % (stage, int(f * 100), max(k, 1), max(n, 1)))
         self.bar.setValue(int(f * 1000))
+        # Redraw the whole window along with the bar, at most twice a second (Peter's idea): a
+        # picture of another desktop left in the window by the system disappears by itself.
+        now = time.time()
+        if now - getattr(self, '_redrawn', 0.) >= 0.5:
+            self._redrawn = now
+            self.update()
+            for wdg in self.findChildren(QtWidgets.QWidget):       # update() leaves out lists, log
+                if wdg.isVisible():
+                    wdg.update()
 
     def _remember_direction(self, user):
         """Direction found by the automatic (+1 right / -1 left): arrow in the 'Frame' tab."""

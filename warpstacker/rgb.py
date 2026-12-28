@@ -203,6 +203,7 @@ class RgbStacker:
         g = runs['G']
         self.info, self.reference, self.video = dict(g.info), g.reference, g.video
         self.info['impact'] = None
+        self.info['ref_time'] = self.t0 if self.known and derot else None      # for the file name
         self._combine(raw, runs, derot)
         return cv2.merge([self.channels['B'], self.channels['G'], self.channels['R']])
 

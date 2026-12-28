@@ -1,4 +1,4 @@
-# WarpStacker 0.20.6
+# WarpStacker 0.20.17
 
 **Lucky-imaging stacker for planets and the Moon with a dense warp field — no alignment boxes.**
 
@@ -145,6 +145,9 @@ Command line:
 
 Output: `<video>_warp_50.tif`; tags: `L` per region, `_2p` two passes, `_bin2` 2x2 binning, `_Nkombi` N videos
 combined, `_RGB` / `_R`, `_G`, `_B` colour image / single stacks, `_derot` (`R`/`L` direction given by hand), `_shift_` without warp.
+With several videos combined, `<video>` is the one the reference was taken from (with derotation the best
+suitable video, otherwise the first). With derotation, date and time in the name are those of the reference image
+(with `--rgb` the common time of the three colours, middle of the series); without derotation the name of the video is kept.
 
 ## Camera raw series (DNG)
 Image series from DSLR or mirrorless cameras (e.g. Canon RAW burst, converted to DNG with

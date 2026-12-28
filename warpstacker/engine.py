@@ -750,6 +750,14 @@ def _ring_arms(rb, planet, r):
     return arms if arms.any() else None
 
 
+def _tick():
+    """One more frame done, for the progress bar of _pool_map(frames=...)."""
+    c = _G.get('tick')
+    if c is not None:
+        with c.get_lock():
+            c.value += 1
+
+
 def _transit_mean(a):
     """Mean image of the frames of one time bin: k, derotated image, weight, not derotated."""
     k, indices = a
@@ -764,6 +772,7 @@ def _transit_mean(a):
         out, valid = _derot_half(out, valid, i)
         acc += out
         wa += valid
+        _tick()
     return k, acc / np.maximum(wa, 1e-3), wa, acc0 / np.maximum(wa0, 1e-3)
 
 
@@ -779,6 +788,7 @@ def _segment_mean(indices):
         out, valid = _derot_half(out, valid, i)
         acc += out
         wa += valid
+        _tick()
     tt = _G.get('times')
     tm = float(np.mean(tt[np.asarray(indices)])) if tt is not None else float(np.mean(indices))
     return acc / np.maximum(wa, 1e-3), tm, wa / max(len(indices), 1)
@@ -1200,9 +1210,14 @@ class Stacker:
     def _nproc(self):
         return self.p.processes or os.cpu_count() or 1
 
-    def _pool_map(self, func, items, stage, chunks=8):
+    def _pool_map(self, func, items, stage, chunks=8, frames=0):
+        """frames: for few, long items (thousands of frames each): total number of frames; func
+        calls _tick() after every frame, so that the progress bar moves and "Cancel" works
+        within an item, too."""
         out = []
         n = len(items)
+        if frames:
+            return self._pool_map_long(func, items, stage, frames)
         if not self._fork:
             from concurrent.futures import ThreadPoolExecutor, as_completed
             _init_worker()
@@ -1230,6 +1245,44 @@ class Stacker:
                     if self._cancel.is_set():
                         pool.terminate()
                         raise Cancelled()
+        self.progress(stage, 1.)
+        return out
+
+    def _pool_map_long(self, func, items, stage, frames):
+        out = []
+
+        def step():
+            self.progress(stage, min(_G['tick'].value / frames, 1.))
+            if self._cancel.is_set():
+                raise Cancelled()
+
+        if self._fork:
+            ctx = mp.get_context('fork')
+            _G['tick'] = ctx.Value('l', 0)
+            step()
+            with ctx.Pool(self._nproc(), initializer=_init_worker) as pool:   # (ends them)
+                it = pool.imap_unordered(func, items, chunksize=1)
+                while len(out) < len(items):
+                    try:
+                        out.append(it.next(timeout=0.2))
+                    except mp.TimeoutError:
+                        pass
+                    step()
+        else:
+            from concurrent.futures import ThreadPoolExecutor, wait
+            _init_worker()
+            _G['tick'] = _TCounter(0)
+            step()
+            ex = ThreadPoolExecutor(self._nproc())
+            try:
+                todo = {ex.submit(func, it) for it in items}
+                while todo:
+                    done, todo = wait(todo, timeout=0.2)
+                    out += [f.result() for f in done]
+                    step()
+            finally:
+                ex.shutdown(wait=True, cancel_futures=True)
+        _G['tick'] = None
         self.progress(stage, 1.)
         return out
 
@@ -1566,6 +1619,9 @@ class Stacker:
         ref_cand = cand_sorted[(cand_sorted >= ref_lo) & (cand_sorted < ref_hi)]
         nref = p.ref_frames or int(np.clip(len(ref_cand) * 0.05, 5, 30))
         ref_idx = list(ref_cand[:nref])
+        if len(getattr(v, 'parts', ())) > 1:        # video with most reference frames: file name
+            part = np.searchsorted(v.starts, np.asarray(ref_idx), side='right') - 1
+            self.info['ref_video'] = v.paths[int(np.bincount(part).argmax())]
         _G.update(shifts=shifts, gains=gains, lightw=lightw, half_shape=(hh, hw))
         _G.pop('coarse_ref', None)
         rr = self._pool_map(_ref_frame, ref_idx, _('Reference'), chunks=1)
@@ -1594,6 +1650,16 @@ class Stacker:
         times, how = frame_times(v)
         _G['times'] = times
         self.times_info = how
+        if p.mode == 'planet' and p.derotate in ('Jupiter', 'Saturn', 'Mars') and p.ref_time is None:
+            # derotation: the image stands for the time of the reference (file name)
+            from .rectime import recording_start
+            rv = self.info.get('ref_video') or self.path
+            t_rec, _src, known = recording_start(rv)
+            if known:
+                t_first = float(times[int(v.starts[v.paths.index(rv)]) if self.info.get('ref_video') else 0])
+                self.info['ref_time'] = t_rec + float(np.median(times[np.asarray(ref_idx)])) - t_first
+                self.log(_('Reference image: %.0f s after the start of %s')
+                         % (self.info['ref_time'] - t_rec, os.path.basename(rv)))
         # impact flashes (planet mode, optional): all usable frames
         self.info['impact'] = None
         if p.impact_check:
@@ -2223,7 +2289,8 @@ class Stacker:
         for k in range(nb):
             a = sel[bins[sel] == k]
             segs.append(sorted(int(x) for x in a[np.argsort(-q[a])][:max(10, 600 // nb)]))
-        raw = self._pool_map(_transit_mean, list(enumerate(segs)), _('Moons in front of the disk'), chunks=1)
+        raw = self._pool_map(_transit_mean, list(enumerate(segs)), _('Moons in front of the disk'),
+                             frames=sum(len(a) for a in segs))
         raw.sort(key=lambda r: r[0])
         # are they where the ephemeris puts them?
         gh = geom.scaled(2.)
@@ -2245,7 +2312,13 @@ class Stacker:
             if best is None or score > 1.2 * best[0]:
                 best = (score, north, res)
         score, north, res = best
-        if score <= 0.:
+        # Io and Europa are as bright as the clouds: not seeing them says nothing about the clock,
+        # they follow the calculated track without being measured
+        bright = [k == 'moon' and n in ('Io', 'Europa') for n, k, *_r in found]
+        blind = score <= 0. and all(bright)
+        if blind:
+            north = prior
+        if score <= 0. and not blind:
             self.log(_('Note: none of them is visible at the calculated place, no correction. '
                        'Please check the recording time (clock, time zone).'))
             return None
@@ -2254,7 +2327,7 @@ class Stacker:
         # to another one would otherwise be mistaken for it
         # (a shadow if there is one: the contrast of a moon near the limb is less certain)
         top = max(((f[1] == 'shadow', abs(r[1]), r) for f, r in zip(found, res) if r[0]),
-                  key=lambda c: c[:2])[2]
+                  key=lambda c: c[:2], default=(0, 0, (True, 0., 0., 0.)))[2]
         res = [(r[0] and math.hypot(r[2] - top[2], r[3] - top[3]) <= max(2.5, 0.03 * geom.re),) + r[1:]
                for r in res]
         off = [top[2:]] * len(res)
@@ -2264,21 +2337,24 @@ class Stacker:
         close = [not r[0] and any(a.on_ref and b.on_ref and
                                   math.hypot(*(a.P_ref - b.P_ref)) < a.r + b.r
                                   for b in every if b is not a) for a, r in zip(every, res)]
-        for (n, kind, r, _x), m, (o_, z, ox, oy), cl in zip(found, mot, res, close):
+        for (n, kind, r, _x), m, (o_, z, ox, oy), cl, br in zip(found, mot, res, close, bright):
             nm = names([(n, kind)])
             if m < transit.MIN_MOTION:
                 self.log(_('  %s: moves only %.1f px relative to the clouds, no correction needed') % (nm, m))
             elif o_:
                 self.log(_('  %s: found %.1f px beside the calculated place, moves %.1f px relative to the clouds')
                          % (nm, math.hypot(ox, oy), m))
-            elif not sure or cl:
+            elif not (sure or br) or cl:
                 self.log(_('  %s: not clearly visible, not corrected') % nm)
             else:
-                self.log(_('  %s: not clearly visible, calculated track used, moves %.1f px relative to the clouds')
+                self.log(_('  %s: hardly stands out from the clouds, corrected along the calculated track, moves %.1f px relative to the clouds')
                          % (nm, m))
+        if blind:
+            self.log(_('Note: these moons cannot be measured in front of the clouds; the correction relies on the '
+                       'recording time (clock right within a few minutes).'))
         # a spot that keeps pace with the clouds stays in the cloud image
-        spots = [s for s, r, m, cl in zip(every, res, mot, close)
-                 if (r[0] or (sure and not cl)) and m >= transit.MIN_MOTION]
+        spots = [s for s, r, m, cl, br in zip(every, res, mot, close, bright)
+                 if (r[0] or ((sure or br) and not cl)) and m >= transit.MIN_MOTION]
         # near or beyond the limb at the reference time: cannot be put back there
         for s in spots:
             if s.edge_ref:
@@ -2397,7 +2473,8 @@ class Stacker:
         # motion error comes out huge and a bright moon of a short clip was reported as 'none')
         K = int(np.clip(len(sel) // 15, 3, 12))
         segs = [list(a) for a in np.array_split(sel, K)]
-        res = self._pool_map(_segment_mean, segs, _('Searching moons outside the planet\'s disk'), chunks=1)
+        res = self._pool_map(_segment_mean, segs, _('Searching moons outside the planet\'s disk'),
+                             frames=len(sel))
         res.sort(key=lambda r: r[1])
         shifts = _G['shifts']
         seg_shift = np.array([shifts[sg].mean(0) for sg in segs])      # (dy, dx) per segment

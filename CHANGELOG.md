@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.20.17
+- **Log: total time right again.** With derotation the last line ("Total: ... s") showed a huge number since
+  0.20.15 (the time since the recording instead of the time since "Stack" was pressed).
+- All stacks are as in 0.20.16.
+
+## 0.20.16
+- **Date and time in the file name: with derotation always the time of the reference image**, now also for a single
+  video; **without derotation the name of the video is kept** (Peter's rule: then the video is easy to find, but
+  for a rotated image the reference time matters). Without derotation a combination is named after the video the
+  reference was taken from, and "Combine RGB" after the earliest video.
+- All stacks are as in 0.20.15.
+
+## 0.20.15
+- **Several videos as one recording: date and time in the file name are now those of the reference image itself**
+  (Peter's wish, for labelling moons and shadows and for later comparisons), the same time as in the log line
+  "Central meridian at the reference time". Since 0.20.7 it was the start of the reference video. The name
+  therefore matches no video any more; the new log line "Reference image: ... s after the start of ..." tells which
+  one it was. The clock of the video names is kept. Single videos keep their name.
+- All stacks are as in 0.20.14.
+
+## 0.20.14
+- **The whole window is redrawn along with the progress bar**, up to twice a second (Peter's idea): a
+  picture of another desktop left in the window disappears by itself while stacking. Before, only the bar and the
+  percentage were redrawn.
+- **Moon search: the bar moves with every percent** and "Cancel" works at once. Before, it only moved when one of the
+  12 time segments (thousands of frames with long videos) was finished, and looked frozen. The same for the search for
+  moons in front of Jupiter.
+- The lower priority of the worker processes (0.20.11) is removed again (Peter's wish): hardly any effect.
+- All stacks are as in 0.20.12.
+
+## 0.20.12
+- **Io and Europa are tracked by the ephemeris even if they cannot be seen in front of the clouds** (Peter's
+  idea). Until now nothing was corrected if none of the moons and shadows could be measured. The log then notes
+  that the correction relies on the recording time. A hidden Io or Europa next to a visible shadow is now always
+  corrected, too. Simulated series of three videos: over 5.6 minutes (Io moves 4 px relative to the clouds) the
+  gain is small, over 13 minutes (10 px) a stretched Io becomes round. A calculated place that is up to 8 px
+  wrong costs part of the gain; at 15 px along the belts the result is slightly worse than without correction.
+- Shadows, Ganymede and Callisto are dark and must still be visible, otherwise the hint about the clock appears.
+
+## 0.20.11
+- **The window no longer stands still during derotation** (Peter: another desktop's picture stayed in the window,
+  progress bar not updated). As soon as the direction of rotation was found, the window opened the selected video
+  again and read through the whole file; with 4 GB files on a slow or busy disk this blocks it for seconds or
+  longer. The first frame already shown is used now.
+- Linux: the worker processes run with lower priority (nice 10), so the window and the desktop go first.
+- All stacks are as in 0.20.10.
+
+## 0.20.10
+- **No more false hint about the clock when only Io or Europa stand in front of Jupiter** (Peter's three videos of
+  2026-12-26, 03:52 - 03:58 UTC): these bright moons hardly stand out from the clouds, so "nothing visible at the
+  calculated place" does not mean a wrong recording time. The log now says that they cannot be measured reliably,
+  are not corrected separately, and how far they move relative to the clouds. If a shadow, Ganymede or Callisto
+  should be visible but is not, the hint about clock and time zone stays.
+- All stacks are as in 0.20.9.
+
+## 0.20.9
+- **Clearer log line for moons in front of Jupiter that hardly stand out from the clouds** (Peter: the log
+  sounded as if Io and Europa had not been found, although both were round in the result). They are corrected
+  along the calculated track, as before; the line now says so.
+- All stacks are as in 0.20.8.
+
+## 0.20.8
+- **Combine RGB: the time in the file names is now the common time of the colours**, the middle of the series,
+  for the colour image and the three single stacks (Peter's wish, e.g. for labelling the moons automatically).
+  Before it was the start of the earliest video. The clock of the video names (local time or UTC) is kept.
+  Names without date and time stay as they are.
+- All stacks are as in 0.20.7.
+
+## 0.20.7
+- **Several videos as one recording: date and time in the file name now belong to the reference** (Peter's wish).
+  The result is named after the video the reference was taken from; before it was always the first video of the
+  list, although with derotation the image shows the planet at the time of the reference. The name carries the
+  start time of that video; the exact reference time is in the log (line "Central meridian").
+  Without derotation the reference comes from the first video, so the name is as before. "Combine RGB" is unchanged.
+- All stacks are as in 0.20.6.
+
 ## 0.20.6
 - **Loading many videos no longer hangs** (Peter: 54 AVIs, long wait without any sign of life). The check
   "is derotation needed?" (0.18.22) and the one for moons in front of Jupiter (0.19.4) searched every AVI

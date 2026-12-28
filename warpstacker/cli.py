@@ -2,7 +2,10 @@
 # WarpStacker - Copyright (C) 2026 Peter Müller, Corralejo, Las Palmas, España
 # SPDX-License-Identifier: GPL-3.0-or-later  (see licenses/)
 import argparse
+import datetime
+import math
 import os
+import re
 import sys
 
 from .calibration import CalibrationError
@@ -10,7 +13,27 @@ from .engine import Params, Stacker, VideoMismatch, LOG_ANSI, log_colour, save_t
 from .i18n import _
 
 
-def output_name(path, p, outdir=None):
+def _name_at(base, path, t):
+    """File name with its date and time moved to the unix time t. The clock of the name (local
+    time or UTC) is kept: only the distance from the start of the recording is added."""
+    from .rectime import recording_start
+    m = re.search(r'\d{4}-\d{2}-\d{2}-\d{6}', base)
+    t0, _src, known = recording_start(path)
+    if not m or not known:
+        return base
+    try:
+        d = datetime.datetime.strptime(m.group(), '%Y-%m-%d-%H%M%S')
+    except ValueError:
+        return base
+    d += datetime.timedelta(seconds=math.floor(t) - math.floor(t0))      # same second as in the log
+    return base[:m.start()] + d.strftime('%Y-%m-%d-%H%M%S') + base[m.end():]
+
+
+def output_name(path, p, outdir=None, ref_video=None, ref_time=None):
+    """Name of the result. ref_video: with several videos as one recording, the video the
+    reference was taken from (Stacker.info['ref_video']); its name is used. Otherwise the first.
+    ref_time: only with derotation, unix time the image stands for; date and time in the name
+    are set to it (time of the reference image; "Combine RGB": common time of the colours)."""
     rgb = getattr(p, 'rgb', False) and isinstance(path, (list, tuple))
     if rgb:
         path = [min(path, key=lambda f: os.path.basename(os.path.normpath(f)))]     # the earliest one
@@ -19,10 +42,15 @@ def output_name(path, p, outdir=None):
     if isinstance(path, (list, tuple)):
         path = path[0]
     path = os.path.normpath(path)          # image folder 'a/b/' -> 'a/b'
-    base = os.path.splitext(os.path.basename(path))[0]
+    named = os.path.normpath(ref_video) if combined and ref_video else path
+    base = os.path.splitext(os.path.basename(named))[0]
     if rgb:                             # colour image; the single colours get _R, _G, _B instead
         from .rgb import strip_filter
-        base = strip_filter(base) + '_RGB'
+        base = strip_filter(base)
+    if ref_time is not None:
+        base = _name_at(base, named, ref_time)
+    if rgb:
+        base += '_RGB'
     if combined:
         base += '_%dkombi' % nvid       # number of combined videos
     tag = '_warp_%g' % p.select_percent
@@ -139,7 +167,7 @@ def main(argv=None):
         except (CalibrationError, VideoMismatch) as ex:
             log((_('ERROR: %s\n%s') % (ex, '')).rstrip(), sys.stderr)
             sys.exit(1)
-        out = output_name(v, p, o.outdir)
+        out = output_name(v, p, o.outdir, s.info.get('ref_video'), s.info.get('ref_time'))
         save_tiff16(out, img, s.video.bit_depth)
         print('->', out)
         if o.rgb:

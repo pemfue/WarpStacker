@@ -190,6 +190,8 @@ DE = {
         'Durchgänge: höchstens %.1f px Bewegung gegenüber den Wolken, keine Korrektur nötig',
     'Moons in front of the disk':
         'Monde vor der Scheibe',
+    'Note: these moons cannot be measured in front of the clouds; the correction relies on the recording time (clock right within a few minutes).':
+        'Hinweis: Diese Monde sind vor den Wolken nicht messbar; die Korrektur verlässt sich auf die Aufnahmezeit (Uhr muss auf wenige Minuten stimmen).',
     'Note: none of them is visible at the calculated place, no correction. Please check the recording time (clock, time zone).':
         'Hinweis: an der berechneten Stelle ist nichts davon zu sehen, keine Korrektur. Bitte die Aufnahmezeit prüfen (Uhr, Zeitzone).',
     '  %s: moves only %.1f px relative to the clouds, no correction needed':
@@ -198,8 +200,8 @@ DE = {
         '  %s: gefunden, %.1f px neben der berechneten Stelle, wandert %.1f px gegenüber den Wolken',
     '  %s: not clearly visible, not corrected':
         '  %s: nicht deutlich zu sehen, keine Korrektur',
-    '  %s: not clearly visible, calculated track used, moves %.1f px relative to the clouds':
-        '  %s: nicht deutlich zu sehen, berechnete Bahn verwendet, wandert %.1f px gegenüber den Wolken',
+    '  %s: hardly stands out from the clouds, corrected along the calculated track, moves %.1f px relative to the clouds':
+        '  %s: hebt sich kaum von den Wolken ab, nach der berechneten Bahn korrigiert, wandert %.1f px gegenüber den Wolken',
     '  %s: at the limb at the reference time, not corrected':
         '  %s: zur Referenzzeit am Planetenrand, keine Korrektur',
     'Transits: clouds and spots are stacked separately, each along its own track (%.1f s)':
@@ -322,6 +324,8 @@ DE = {
         'Ranking mit helligkeitsnormierter Schärfe, Auswahl global oder pro Bildregion',
     'Reference':
         'Referenz',
+    'Reference image: %.0f s after the start of %s':
+        'Referenzbild: %.0f s nach Beginn von %s',
     'Reference from %d frames%s: %.1f s':
         'Referenz aus %d Bildern%s: %.1f s',
     'Remove':
@@ -867,6 +871,8 @@ ES = {
         'Tránsitos: se mueven como máximo %.1f px respecto a las nubes, no hace falta corrección',
     'Moons in front of the disk':
         'Lunas delante del disco',
+    'Note: these moons cannot be measured in front of the clouds; the correction relies on the recording time (clock right within a few minutes).':
+        'Nota: estas lunas no se pueden medir delante de las nubes; la corrección se basa en la hora de grabación (el reloj debe ir bien, con pocos minutos de error).',
     'Note: none of them is visible at the calculated place, no correction. Please check the recording time (clock, time zone).':
         'Nota: ninguna se ve en el lugar calculado, sin corrección. Compruebe la hora de grabación (reloj, zona horaria).',
     '  %s: moves only %.1f px relative to the clouds, no correction needed':
@@ -875,8 +881,8 @@ ES = {
         '  %s: encontrada a %.1f px del lugar calculado, se mueve %.1f px respecto a las nubes',
     '  %s: not clearly visible, not corrected':
         '  %s: no se ve claramente, sin corrección',
-    '  %s: not clearly visible, calculated track used, moves %.1f px relative to the clouds':
-        '  %s: no se ve claramente, se usa la trayectoria calculada, se mueve %.1f px respecto a las nubes',
+    '  %s: hardly stands out from the clouds, corrected along the calculated track, moves %.1f px relative to the clouds':
+        '  %s: apenas destaca sobre las nubes, corregido según la trayectoria calculada, se mueve %.1f px respecto a las nubes',
     '  %s: at the limb at the reference time, not corrected':
         '  %s: en el limbo en el momento de referencia, sin corrección',
     'Transits: clouds and spots are stacked separately, each along its own track (%.1f s)':
@@ -1001,6 +1007,8 @@ ES = {
         'Clasificación por nitidez normalizada al brillo, selección global o por región de la imagen',
     'Reference':
         'Referencia',
+    'Reference image: %.0f s after the start of %s':
+        'Imagen de referencia: %.0f s después del inicio de %s',
     'Reference from %d frames%s: %.1f s':
         'Referencia de %d imágenes%s: %.1f s',
     'Remove':
