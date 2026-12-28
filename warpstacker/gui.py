@@ -506,11 +506,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.lightw.setToolTip(_('Frames dimmed by thin clouds or haze carry less light and are noisier;\nthey count less in the stack (weight proportional to their light).\nUseful with passing cirrus. The ranking itself is never affected by brightness.'))
         self.defects = QtWidgets.QCheckBox(_('Remove hot/cold pixels'))
         self.adc = QtWidgets.QCheckBox(_('Correct atmospheric dispersion'))
-        self.overlap_all = QtWidgets.QCheckBox(_('Only common overlap (like PSS)'))
-        self.overlap_all.setToolTip(_('Keeps only the part of the image that ALL frames cover (no thin edges\n'
-                                      'from few frames). With strong drift much of the field is lost.\n'
-                                      'Replaces "Crop edges below". Planet mode never cuts the planet.'))
-        self.overlap_all.toggled.connect(lambda on: self.coverage.setEnabled(not on))
         self.moons = QtWidgets.QCheckBox(_('Track moons (planet)'))
         self.moons.setToolTip(_('Moons outside the planet\'s disk, and with derotation "Jupiter" also moons and their\n'
                                 'shadows in front of the disk (ephemeris).'))
@@ -562,7 +557,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.coverage = QtWidgets.QSpinBox()
         self.coverage.setRange(10, 100)
         self.coverage.setSuffix(' %')
-        self.coverage.setToolTip(_('Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.'))
+        self.coverage.setToolTip(_('Image edges covered by fewer than this fraction of the frames\nare cropped. In planet mode the crop never cuts into the planet.\n100 % keeps only the area that all frames cover.'))
         self.outdir = QtWidgets.QLineEdit()
         self.outdir.setPlaceholderText(_('next to the video'))
         b_out = QtWidgets.QPushButton('…')
@@ -622,7 +617,6 @@ class MainWindow(QtWidgets.QMainWindow):
         form.addRow(self.rgb_info)
         form.addRow(self.bin2)
         form.addRow(self.two_pass)
-        form.addRow(self.overlap_all)
         form.addRow(_('Minimum overlap'), self.overlap)
         form.addRow(_('Crop edges below'), self.coverage)
         form.addRow(_('Dark / bias'), cal_rows[0])
@@ -755,8 +749,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.combine.setChecked(s.value('combine', 'false') in (True, 'true'))
         self.rgb.setChecked(s.value('rgb', 'false') in (True, 'true'))
         self.adc.setChecked(s.value('adc', 'true') in (True, 'true'))
-        self.overlap_all.setChecked(s.value('common_overlap', 'false') in (True, 'true'))
-        self.coverage.setEnabled(not self.overlap_all.isChecked())
         self.moons.setChecked(s.value('moons', 'true') in (True, 'true'))
         self.impacts.setChecked(s.value('impacts', 'false') in (True, 'true'))
         dr = s.value('derot', 'off')
@@ -787,7 +779,6 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue('combine', self.combine.isChecked())
         s.setValue('rgb', self.rgb.isChecked())
         s.setValue('adc', self.adc.isChecked())
-        s.setValue('common_overlap', self.overlap_all.isChecked())
         s.setValue('moons', self.moons.isChecked())
         s.setValue('impacts', self.impacts.isChecked())
         s.setValue('derot', ('off', 'Jupiter', 'Saturn', 'Mars')[self.derot.currentIndex()])
@@ -815,7 +806,7 @@ class MainWindow(QtWidgets.QMainWindow):
                       min_coverage=self.coverage.value() / 100.,
                       fix_defects=self.defects.isChecked(),
                       two_pass=self.two_pass.isChecked(), dispersion=self.adc.isChecked(),
-                      common_overlap=self.overlap_all.isChecked(), bin2=self.bin2.isChecked(),
+                      bin2=self.bin2.isChecked(),
                       rgb=self.rgb.isChecked(),
                       track_moons=self.moons.isChecked(),
                       impact_check=self.impacts.isChecked(),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.18
+- **Option "Only common overlap (like PSS)" removed from the window** (Peter: superfluous). "Crop edges below" at
+  100 % now does exactly the same (before, rounding could cut a few more pixels off the edges). A tick saved by an
+  earlier version no longer has any effect. The command line keeps `--common-overlap`.
+- All other stacks are as in 0.20.17.
+
 ## 0.20.17
 - **Log: total time right again.** With derotation the last line ("Total: ... s") showed a huge number since
   0.20.15 (the time since the recording instead of the time since "Stack" was pressed).

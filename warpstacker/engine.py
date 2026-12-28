@@ -1784,9 +1784,10 @@ class Stacker:
             if k2[1] > k2[0] and k2[3] > k2[2]:
                 keep = k2 if keep is None else (min(keep[0], k2[0]), max(keep[1], k2[1]),
                                                 min(keep[2], k2[2]), max(keep[3], k2[3]))
-        cov = 0.999 if getattr(p, 'common_overlap', False) else p.min_coverage
+        # 100 % = common overlap; 0.999 because the summed coverage is not exact (rounding)
+        cov = 0.999 if getattr(p, 'common_overlap', False) else min(p.min_coverage, 0.999)
         crop = self._crop(self.count, cov, keep)
-        if cov > p.min_coverage:
+        if cov >= 0.999:
             self.log(_('Only the common overlap of all frames is kept'))
         y0, y1, x0, x1 = crop
         # note only if the object itself (bright area: planet disk / Moon) is thinly covered -
